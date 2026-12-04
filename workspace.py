@@ -1,0 +1,140 @@
+"""Local workspace storage; no network or database."""
+import json, hashlib, shutil, uuid
+from pathlib import Path
+from datetime import datetime, timezone
+
+def write_json(path, data):
+    path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+    try:
+        tmp.write_text(json.dumps(data,indent=2,ensure_ascii=False),encoding='utf-8');tmp.replace(path)
+    finally: tmp.unlink(missing_ok=True)
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+
+class Library:
+    def __init__(self,root):
+        self.root=Path(root);self.index=self.root/'library.json'
+        self.items=read_json(self.index) if self.index.exists() else []
+    def save(self):write_json(self.index,self.items)
+    def path(self,item):return self.root/item['file']
+    def set_trashed(self, items, trashed):
+        previous=[(a, a.get('trashed')) for a in items]
+        for a in items:a['trashed']=bool(trashed)
+        try:self.save()
+        except Exception:
+            for a,v in previous:
+                if v is None:a.pop('trashed',None)
+                else:a['trashed']=v
+            raise
+    def purge(self, item):
+        if not item.get('trashed'):raise ValueError('Only Trash assets can be permanently deleted')
+        p=self.path(item)
+        # Never delete external files, symlinks or arbitrary index paths.
+        folder=self.root/(item['kind']+'s')
+        if item['kind'] not in ('Image','Video','Audio') or p.parent.resolve()!=folder.resolve() or folder.resolve().parent!=self.root.resolve() or p.is_symlink() or not p.name.startswith(item['id'][:20]+'.'):
+            raise ValueError('Unsafe library path; file was not deleted')
+        if any(a is not item and self.path(a).resolve()==p.resolve() for a in self.items):raise ValueError('File is shared by another library entry')
+        p.unlink(missing_ok=True)
+        self.items.remove(item)
+        try:self.save()
+        except Exception:self.items.append(item);raise
+    def size(self, items):
+        total=0
+        for a in items:
+            try:total+=self.path(a).stat().st_size
+            except OSError:pass
+        return total
+
+    def resolve(self,entry):
+        item=next((a for a in self.items if a['id']==entry.get('library_id')),None)
+        if item and self.path(item).is_file():return self.path(item)
+        p=Path(entry['path'])
+        if p.is_file():return p
+        # Legacy filename matches are not proof of identity; leave for manual relink.
+        return p
+    def add(self,path,kind):
+        path=Path(path);h=hashlib.sha256()
+        with path.open('rb') as f:
+            for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
+        digest=h.hexdigest()
+        for item in self.items:
+            if item['id']==digest:
+                if not self.path(item).exists():
+                    self.path(item).parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,self.path(item))
+                if item.get('trashed'):
+                    self.set_trashed([item],False)
+                return item
+        dest=Path(kind+'s')/(digest[:20]+path.suffix.lower());target=self.root/dest;target.parent.mkdir(parents=True,exist_ok=True)
+        if path.resolve()!=target.resolve():shutil.copy2(path,target)
+        item=dict(id=digest,file=dest.as_posix(),name=path.stem,original=path.name,kind=kind,category='Uncategorized',description='',favorite=False,created=datetime.now(timezone.utc).isoformat());self.items.append(item)
+        try:self.save()
+        except Exception:self.items.pop();raise
+        return item
+
+def output_paths(manifest, record):
+    manifest=Path(manifest)
+    result=[]
+    for value in record.get('outputs',[]):
+        if not isinstance(value,str):continue
+        p=Path(value)
+        for candidate in (p,manifest.parent/p.name):
+            if candidate.is_file():
+                result.append(candidate.resolve());break
+    return result
+
+def find_manifest(media, output_folder):
+    media=Path(media).resolve()
+    folders=list(dict.fromkeys([media.parent,Path(output_folder).resolve()]))
+    matches=[]
+    for folder in folders:
+        for p in folder.rglob('*.json'):
+            try:
+                record=read_json(p)
+                if 'request' in record and media in output_paths(p,record):matches.append(p.resolve())
+            except (OSError,ValueError,TypeError,AttributeError):continue
+    matches=list(dict.fromkeys(matches))
+    return matches[0] if len(matches)==1 else None
+
+import re
+
+def safe_name(value):
+    value=re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', str(value)).strip(' .')[:100].rstrip(' .')
+    return value or 'Creation'
+
+def creation_stem(folder, name):
+    folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
+    name=safe_name(name)
+    for i in range(1,100000):
+        stem=f'{name}_{i:03d}'
+        if not any(folder.glob(stem+'.*')) and not any(folder.glob(stem+'_*')):return stem
+    raise RuntimeError('No available filename')
+
+def job_folder(root,state):
+    p=Path(root)/'Jobs'/state;p.mkdir(parents=True,exist_ok=True);return p
+
+def move_job(path,record,root,state):
+    target=job_folder(root,state)/Path(path).name
+    write_json(target,record)
+    if Path(path)!=target:Path(path).unlink(missing_ok=True)
+    return target
+
+def copy_creation(manifest,folder,name,rename=False):
+    manifest=Path(manifest);record=read_json(manifest);files=output_paths(manifest,record)
+    if not files or len(files)!=len(record.get('outputs',[])):raise ValueError('Missing output files')
+    folder=Path(folder);stem=creation_stem(folder,name);created=[]
+    try:
+        for i,src in enumerate(files):
+            dst=folder/(stem+(f'_{i+1}' if len(files)>1 else '')+src.suffix)
+            shutil.copy2(src,dst);created.append(dst)
+        record['outputs']=[str(p.resolve()) for p in created];record['creation_name']=name
+        if isinstance(record.get('project'),dict):record['project']['creation_name']=name
+        target=folder/(stem+'.json');write_json(target,record)
+    except Exception:
+        for p in created:p.unlink(missing_ok=True)
+        raise
+    if rename:
+        for p in files:p.unlink()
+        manifest.unlink()
+    return target

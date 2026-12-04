@@ -1,0 +1,1683 @@
+from modern_ui import Shell
+from kinovi_ui import KinoviUI
+from kinovi import SERVICE as KINOVI_SERVICE
+from continuation import extract, probe
+from vivix import reference_stats, attach_references
+from vivix_pricing import DEFAULT as VIVIX_PRICING, estimate as vivix_estimate, label as vivix_cost_label
+import sys, os, json, time, uuid, mimetypes, base64, math, re
+from pathlib import Path
+from spending import authorized_limit
+from vivix import Vivix, MODELS as VIVIX_MODELS, SERVICE as VIVIX_SERVICE
+from export_media import export_name, copy_media
+from optimization import prepare_image
+from thumbnails import VideoThumbnails
+from workspace import Library, write_json, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
+from urllib.parse import quote, urlparse, urljoin
+import requests, keyring, jsonschema
+from PySide6.QtCore import Qt, QEvent, QThread, Signal, QUrl, QTimer, QSize, QStringListModel, qInstallMessageHandler
+from PySide6.QtGui import QPixmap, QDesktopServices, QTextCursor, QIcon, QStandardItem, QStandardItemModel, QImageReader, QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QPainter, QShortcut, QKeySequence
+from PySide6.QtWidgets import *
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaMetaData
+from PySide6.QtMultimediaWidgets import QVideoWidget
+ROOT=Path(__file__).resolve().parent
+BASE='https://api.martllm.com'
+SET=ROOT/'settings.json'
+SERVICE='JUSTJAY Studio MartLLM'
+LOGS=ROOT/'Logs'
+LOGS.mkdir(exist_ok=True)
+class CompactSettings(QWidget):
+    def __init__(self):
+        super().__init__(); self.cells=[]; self.grid=QGridLayout(self)
+        self.grid.setContentsMargins(0,0,0,0); self.grid.setSpacing(6)
+        self.grid.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+    def clear(self):
+        for cell in self.cells:
+            self.grid.removeWidget(cell); cell.hide(); cell.deleteLater()
+        self.cells=[]; self.setFixedHeight(0); self.updateGeometry()
+    def addRow(self,label,widget):
+        cell=QWidget(); layout=QVBoxLayout(cell); layout.setContentsMargins(0,0,0,0); layout.setSpacing(3)
+        layout.addWidget(QLabel(label)); layout.addWidget(widget)
+        self.cells.append(cell); self.reflow()
+    def resizeEvent(self,event):
+        super().resizeEvent(event); self.reflow()
+    def reflow(self):
+        width=max(1,self.width()); x=0; row=0; col=0
+        heights=[]
+        for cell in self.cells:
+            self.grid.removeWidget(cell)
+        for cell in self.cells:
+            cell.layout().activate()
+            hint=cell.sizeHint().expandedTo(cell.minimumSizeHint())
+            need=hint.width()+6
+            if col and x+need>width: row+=1; col=0; x=0
+            self.grid.addWidget(cell,row,col,Qt.AlignLeft | Qt.AlignTop)
+            cell.show()
+            while len(heights)<=row: heights.append(0)
+            heights[row]=max(heights[row],hint.height(),cell.layout().sizeHint().height(),60)
+            x+=need; col+=1
+        self.grid.invalidate()
+        height=sum(heights)+max(0,len(heights)-1)*self.grid.spacing()
+        self.setFixedHeight(height)
+        self.updateGeometry()
+        parent=self.parentWidget()
+        if parent is not None and parent.layout() is not None:
+            parent.layout().invalidate()
+            parent.layout().activate()
+            parent.updateGeometry()
+
+
+def diagnostic(message):
+    try:
+        with (LOGS/'studio.log').open('a',encoding='utf-8') as f:f.write(time.strftime('%Y-%m-%d %H:%M:%S')+' '+str(redact(str(message)))+'\n')
+    except OSError:pass
+
+def redact(value):
+    if isinstance(value,dict):
+        return {k:('[redacted]' if any(t in k.lower() for t in ('token','secret','password','authorization','api_key','apikey','b64','base64')) or k.lower() in ('prompt','url','image','image_url','video_url','audio_url','end_image_url') or k.startswith(('input_','reference_')) or k.endswith('_urls') else redact(v)) for k,v in value.items()}
+    if isinstance(value,list):return [redact(v) for v in value]
+    if isinstance(value,str):
+        value=re.sub(r'(?i)Bearer\s+[^\s"\']+', 'Bearer [redacted]',value)
+        value=re.sub(r'https?://[^\s"<>]+','[redacted URL]',value)
+        value=re.sub(r'data:[^\s"<>]+','[redacted data]',value)
+    return value
+
+def safe_request(body):return redact(body)
+def audio_cap(m):
+    if audio_fields(m):return 'Sound toggle'
+    if 'audio' in (m.get('media_options') or {}).get('features',[]):return 'Audio advertised'
+    return 'Unknown'
+def audio_match(m,choice):
+    return choice=='All audio' or (choice=='Audio supported' and audio_cap(m)!='Unknown') or (choice=='Unknown' and audio_cap(m)=='Unknown')
+def resolution_rate(m,res):
+    v,u=rate(m)
+    if res=='Catalog base':return v,u
+    for r in (m.get('pricing') or {}).get('resolutions',[]):
+        if r.get('resolution')==res:
+            try:return float(r['usd']),u
+            except (ValueError,TypeError,KeyError):break
+    return None,u
+def audio_fields(m):
+    return [k for k,p in schema_of(m).get('properties',{}).items() if k in ('audio','generate_audio','enable_audio','sound') and p.get('type')=='boolean']
+def pricing_text(m):
+    p=m.get('pricing',{});v,u=rate(m);parts=[m.get('display_name') or m['id'], 'Audio: '+('optional' if audio_fields(m) else 'advertised; control unknown' if 'audio' in m.get('media_options',{}).get('features',[]) else 'unknown')]
+    if v is not None:parts.append(f'${v:g}/{u}')
+    for r in p.get('resolutions',[]):
+        if 'usd' in r:parts.append(f"{r.get('resolution')}: ${r['usd']:g}/{u}")
+    if 'routes' in p:parts.append(f"{p['routes']} routes")
+    return '  |  '.join(parts)
+def load_schema_cache():
+    try:
+        d=json.loads((ROOT/'model_schemas.json').read_text(encoding='utf-8'))
+        return {k:v['schema'] for k,v in d.items() if time.time()-v['time']<86400 and isinstance(v['schema'],dict)}
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):return {}
+def cache_schema(mid,d):
+    path=ROOT/'model_schemas.json'
+    try:old=json.loads(path.read_text(encoding='utf-8'))
+    except (OSError,ValueError):old={}
+    if not isinstance(old,dict):old={}
+    old[mid]={'time':time.time(),'schema':d};write_json(path,old)
+def load():
+    try: return json.loads(SET.read_text())
+    except (OSError,ValueError): return {}
+def save(d): SET.write_text(json.dumps(d,indent=2),encoding='utf-8')
+class API:
+    def __init__(self,key): self.key=key
+    def call(self,method,path,**kw):
+        url=urljoin(BASE,path); assert urlparse(url).netloc==urlparse(BASE).netloc
+        h={'Authorization':'Bearer '+self.key}; h.update(kw.pop('headers',{}))
+        r=requests.request(method,url,headers=h,timeout=(15,180),**kw)
+        if not r.ok: raise RuntimeError(f'HTTP {r.status_code}: {r.text[:3000]}')
+        return r.json()
+    def upload(self,p):
+        with open(p,'rb') as f: return self.call('POST','/v1/files',files={'file':(p.name,f,mimetypes.guess_type(p)[0] or 'application/octet-stream')})['id']
+    def download(self,url,p):
+        url=urljoin(BASE,url)
+        if urlparse(url).scheme!='https': raise ValueError('Non-HTTPS output URL')
+        h={'Authorization':'Bearer '+self.key} if urlparse(url).netloc==urlparse(BASE).netloc else {}
+        with requests.get(url,headers=h,stream=True,timeout=(15,180)) as r:
+            r.raise_for_status()
+            with open(p,'wb') as f:
+                for b in r.iter_content(1024*256): f.write(b)
+class Worker(QThread):
+    done=Signal(object); error=Signal(str); status=Signal(str)
+    def __init__(self,fn): super().__init__(); self.fn=fn
+    def run(self):
+        try: self.done.emit(self.fn(self.status.emit))
+        except Exception as e: self.error.emit(str(e))
+def schema_of(m):
+    s=m.get('parameters',{})
+    return s if isinstance(s,dict) else {}
+def media_kind(p):
+    e=p.suffix.lower()
+    if e=='.webm':return 'Video' if probe(p)[1] else 'Audio'
+    for k,ext in [('Image',['.png','.jpg','.jpeg','.webp','.gif','.heic','.avif']),('Video',['.mp4','.mov','.webm']),('Audio',['.mp3','.wav','.m4a','.aac','.ogg'])]:
+        if e in ext:return k
+    raise ValueError('Unsupported file: '+p.name)
+def build_payload(model,schema,prompt,values,refs,validate=True):
+    props=schema.get('properties',{}); body={'model':model,'prompt':prompt,**{k:v for k,v in values.items() if not (v is None and k in ('audio','generate_audio','enable_audio','sound'))}}
+    for kind,field,arr in [('Image','image_url','input_images'),('Video','video_url','input_videos'),('Audio','audio_url','input_audio')]:
+        items=[(role,id) for k,role,id in refs if k==kind]
+        if not items:continue
+        frames = False
+        if kind=='Image':
+            regular=[]
+            for role,id in items:
+                if role not in ('First frame','Last frame'):
+                    regular.append((role,id));continue
+                frames=True
+                f={'First frame':'image_url','Last frame':'end_image_url'}[role]
+                if f not in props:raise ValueError(f'{role} is not advertised by this model ({f})')
+                if f in body:raise ValueError(f'Duplicate {role.lower()} assignment; select only one')
+                body[f]=id
+            items=regular
+            if not items:continue
+        if any(f in props for f in (arr, 'reference_'+kind.lower()+'s', kind.lower()+'_urls', 'input_'+kind.lower()+'s')):
+            arr=next(f for f in (arr, 'reference_'+kind.lower()+'s', kind.lower()+'_urls', 'input_'+kind.lower()+'s') if f in props)
+            spec=props[arr]; mx=spec.get('maxItems')
+            if mx is not None and len(items)>mx:raise ValueError(f'{kind}: maximum {mx}')
+            body[arr]=[{'url':id,'role':'reference'} if spec.get('items',{}).get('type')=='object' or (kind=='Image' and spec.get('items',{}).get('type')!='string') else id for _,id in items]
+        elif field in props and field not in body and not frames and len(items)==1:body[field]=items[0][1]
+        elif kind=='Image' and not frames and 'image' in props and len(items)==1:body['image']=items[0][1]
+        else:raise ValueError(f'{kind} references not advertised by this model schema')
+    if validate and schema.get('type')=='object':
+        # Provider schema may omit universal envelope fields.
+        check={k:v for k,v in body.items() if k in props}
+        jsonschema.validate(check,schema)
+    return body
+def reference_summary(body):
+    return {k:len(v) if isinstance(v,list) else 1 for k,v in body.items() if k in ('image_url','end_image_url','video_url','audio_url','image') or k.startswith(('input_','reference_')) or k.endswith('_urls')}
+def validation_hints(body,schema):
+    hints=[]
+    if any(k in body for k in ('audio','generate_audio','enable_audio','sound')):
+        hints.append('Try Audio = AUTO (omit the optional audio field), then Validate live price. Your references remain unchanged.')
+    count=sum(reference_summary(body).get(k,0) for k in ('image_url','end_image_url','input_images'))
+    mx=schema.get('properties',{}).get('input_images',{}).get('maxItems')
+    if isinstance(mx,int) and count>mx and 'image_url' in body:
+        hints.append(f'This request contains {count} pictures including the first frame. The provider may enforce a combined limit of {mx}. If AUTO still fails, save your project and test with fewer images; adjust prompt tags accordingly.')
+    return '\n'.join(hints)
+def model_type(m):
+    t=str(m.get('type','')).lower()
+    if t in ('image','video','audio'):return t.title()
+    mid=m['id'].lower()
+    for k in ('video','image','audio'):
+        if mid.endswith('-to-'+k):return k.title()
+    return 'Other'
+def model_mode(m):
+    mid=m['id'].lower()
+    for token,label in [('reference-to-video','Reference / OMNI'),('image-to-video','Image to Video'),('text-to-video','Text to Video'),('transition','Transition'),('edit','Editing'),('text-to-image','Text to Image')]:
+        if token in mid:return label
+    return 'Other / unspecified'
+def model_name(m):
+    return m['id'].replace('/',' / ').replace('-',' ')
+def rate(m):
+    p=m.get('pricing',{});p=p if isinstance(p,dict) else {}
+    try:
+        v=float(p['usd']);u=str(p['unit']).strip().lower()
+        return (v,u) if math.isfinite(v) and v>=0 and u else (None,'')
+    except (KeyError,ValueError,TypeError):return None,''
+
+class ReferenceHighlighter(QSyntaxHighlighter):
+    def __init__(self, document):
+        super().__init__(document)
+        self.known=set()
+        self.styles={}
+        for kind,fg,bg in [('image','#d8c4ff','#44345f'),('video','#a5dcff','#233d55'),('audio','#a4efc7','#234638'),('missing','#ffb4b4','#593039')]:
+            fmt=QTextCharFormat();fmt.setForeground(QColor(fg));fmt.setBackground(QColor(bg));fmt.setFontWeight(QFont.Weight.DemiBold)
+            self.styles[kind]=fmt
+    def highlightBlock(self,text):
+        for m in re.finditer(r'(?<![\w@])@(Image|Video|Audio)[0-9]+(?!\w)',text,re.IGNORECASE):
+            kind=m.group(1).lower() if m.group().lower() in self.known else 'missing'
+            start=len(text[:m.start()].encode('utf-16-le','surrogatepass'))//2
+            self.setFormat(start,len(m.group()),self.styles[kind])
+
+class ReferenceEditor(QPlainTextEdit):
+    def __init__(self,parent=None):
+        super().__init__(parent)
+        self.entries=[]
+        self.highlighter=ReferenceHighlighter(self.document())
+        # Child overlay, not a separate popup window: works inside modal dialogs.
+        self.picker=QListWidget(self.viewport())
+        self.picker.setFocusPolicy(Qt.NoFocus)
+        self.picker.setStyleSheet('QListWidget { background: #292938; color: white; border: 1px solid #b8a4ff; } QListWidget::item { padding: 5px; } QListWidget::item:selected { background: #655099; color: white; }')
+        self.picker.hide()
+        self.picker.itemClicked.connect(lambda item:self.insert_reference(item.data(Qt.UserRole)))
+        self.cursorPositionChanged.connect(self.hide_if_outside)
+        self.verticalScrollBar().valueChanged.connect(lambda _:self.picker.hide())
+        self.horizontalScrollBar().valueChanged.connect(lambda _:self.picker.hide())
+    def set_references(self,entries):
+        self.entries=list(entries)
+        self.highlighter.known={tag.lower() for tag,_,_ in entries}
+        self.highlighter.rehighlight()
+        self.picker.hide()
+    def prefix(self):
+        c=self.textCursor();c.movePosition(QTextCursor.StartOfBlock,QTextCursor.KeepAnchor)
+        m=re.search(r'(?<![\w@])@[A-Za-z0-9]*$',c.selectedText())
+        return m.group() if m else ''
+    def hide_if_outside(self):
+        if not self.prefix():self.picker.hide()
+    def insert_reference(self,tag):
+        if tag not in [x[0] for x in self.entries]:return
+        c=self.textCursor();prefix=self.prefix()
+        c.beginEditBlock()
+        if prefix:c.movePosition(QTextCursor.Left,QTextCursor.KeepAnchor,len(prefix))
+        c.insertText(tag+' ');c.endEditBlock();self.setTextCursor(c)
+        self.picker.hide();self.setFocus()
+    def show_references(self):
+        prefix=self.prefix().lower()
+        matches=[x for x in self.entries if prefix and x[0].lower().startswith(prefix)]
+        if not matches:self.picker.hide();return
+        self.picker.clear()
+        for tag,role,path in matches:
+            item=QListWidgetItem(f'{tag}  |  {path.name}  |  {role}')
+            item.setData(Qt.UserRole,tag)
+            if tag.startswith('@Image'):
+                reader=QImageReader(str(path));size=reader.size()
+                if size.isValid():
+                    size.scale(48,48,Qt.KeepAspectRatio);reader.setScaledSize(size)
+                    img=reader.read()
+                    if not img.isNull():item.setIcon(QIcon(QPixmap.fromImage(img)))
+            self.picker.addItem(item)
+        self.picker.setCurrentRow(0)
+        rect=self.cursorRect(); vp=self.viewport().rect()
+        width=min(vp.width(),max(320,min(650,self.picker.sizeHintForColumn(0)+35)))
+        height=min(vp.height(),max(36,min(6,len(matches))*max(30,self.picker.sizeHintForRow(0))+6))
+        x=max(0,min(rect.left(),vp.width()-width))
+        y=rect.bottom()+2
+        if y+height>vp.height():y=max(0,rect.top()-height)
+        self.picker.setGeometry(x,y,width,height);self.picker.show();self.picker.raise_()
+    def event(self,event):
+        if event.type()==QEvent.KeyPress and hasattr(self,'picker') and self.picker.isVisible() and event.key()==Qt.Key_Tab:
+            self.keyPressEvent(event);return True
+        return super().event(event)
+    def keyPressEvent(self,event):
+        key=event.key()
+        if self.picker.isVisible():
+            if key in (Qt.Key_Enter,Qt.Key_Return,Qt.Key_Tab):
+                item=self.picker.currentItem()
+                if item:self.insert_reference(item.data(Qt.UserRole))
+                event.accept();return
+            if key==Qt.Key_Escape:self.picker.hide();event.accept();return
+            if key in (Qt.Key_Up,Qt.Key_Down):
+                self.picker.setCurrentRow((self.picker.currentRow()+(1 if key==Qt.Key_Down else -1))%self.picker.count());event.accept();return
+        super().keyPressEvent(event)
+        if key!=Qt.Key_Escape:self.show_references()
+    def mousePressEvent(self,event):
+        self.picker.hide();super().mousePressEvent(event)
+    def focusOutEvent(self,event):
+        self.picker.hide();super().focusOutEvent(event)
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self,'picker'):self.picker.hide()
+
+def section_label(text):
+    label=QLabel(text);label.setObjectName('sectionHeading');return label
+
+class FullscreenPlayer(QDialog):
+    def __init__(self, owner):
+        super().__init__(owner, Qt.Window | Qt.FramelessWindowHint)
+        self.owner=owner;self.player=owner.player;self.cleaned=False
+        owner.fullscreen_dialog=self
+        self.is_image=owner.stack.currentWidget() is owner.picture
+        self.setStyleSheet('QDialog {background:black;} QLabel {color:white;}')
+        self.setMouseTracking(True)
+        layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(0)
+        if self.is_image:
+            self.surface=QLabel();self.surface.setAlignment(Qt.AlignCenter)
+            self.surface.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+            self.pixmap=QPixmap(owner.original)
+        else:
+            self.surface=QVideoWidget();self.surface.setAspectRatioMode(Qt.KeepAspectRatio)
+            self.surface.setStyleSheet('background:black;')
+            self.surface.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+        layout.addWidget(self.surface,1)
+        self.surface.setMouseTracking(True);self.surface.installEventFilter(self)
+        self.controls=QWidget();row=QHBoxLayout(self.controls);layout.addWidget(self.controls)
+        self.controls.setStyleSheet('background:#191922;')
+        if not self.is_image:
+            play=QPushButton('Play / pause');play.clicked.connect(owner.play);row.addWidget(play)
+            self.slider=QSlider(Qt.Horizontal);self.slider.setRange(0,self.player.duration());self.slider.setValue(self.player.position());self.slider.sliderMoved.connect(self.player.setPosition);row.addWidget(self.slider,1)
+            self.clock=QLabel();row.addWidget(self.clock)
+            self.loop=QCheckBox('Loop');self.loop.setChecked(owner.loop.isChecked());self.loop.toggled.connect(owner.loop.setChecked);row.addWidget(self.loop)
+            row.addWidget(QLabel('Vol'));vol=QSlider(Qt.Horizontal);vol.setRange(0,100);vol.setValue(owner.volume.value());vol.setMaximumWidth(120);vol.valueChanged.connect(owner.volume.setValue);row.addWidget(vol)
+            self.player.positionChanged.connect(self.position);self.player.durationChanged.connect(self.duration)
+            self.position(self.player.position())
+            self.player.setVideoOutput(self.surface)
+            if self.player.mediaStatus()==QMediaPlayer.MediaStatus.EndOfMedia or (self.player.duration()>0 and self.player.position()>=self.player.duration()):
+                self.player.setPosition(0);self.player.play()
+        row.addStretch(0);exit_button=QPushButton('Exit fullscreen (Esc)');exit_button.clicked.connect(self.reject);row.addWidget(exit_button)
+        self.timer=QTimer(self);self.timer.setSingleShot(True);self.timer.timeout.connect(self.hide_controls)
+        for key,callback in [('Escape',self.reject),('F11',self.reject),('Space',owner.play if not self.is_image else self.reject)]:
+            shortcut=QShortcut(QKeySequence(key),self);shortcut.activated.connect(callback)
+        self.timer.start(3000)
+    def duration(self,d):self.slider.setRange(0,d);self.position(self.player.position())
+    def position(self,p):
+        if not self.slider.isSliderDown():self.slider.setValue(p)
+        fmt=lambda ms:f'{ms//60000}:{ms//1000%60:02d}'
+        self.clock.setText(fmt(p)+' / '+fmt(self.player.duration()))
+    def hide_controls(self):
+        if self.controls.underMouse():self.timer.start(1500);return
+        self.controls.hide();self.surface.setCursor(Qt.BlankCursor)
+    def reveal(self):
+        self.controls.show();self.surface.unsetCursor();self.timer.start(3000)
+    def mouseMoveEvent(self,event):self.reveal();super().mouseMoveEvent(event)
+    def eventFilter(self,obj,event):
+        if obj is self.surface:
+            if event.type()==QEvent.Resize and self.is_image and not self.pixmap.isNull():self.surface.setPixmap(self.pixmap.scaled(self.surface.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation))
+            if event.type() in (QEvent.MouseMove,QEvent.MouseButtonPress):self.reveal()
+            if event.type()==QEvent.MouseButtonDblClick:self.reject();return True
+        return super().eventFilter(obj,event)
+    def cleanup(self):
+        if self.cleaned:return
+        self.cleaned=True;self.timer.stop();self.owner.fullscreen_dialog=None
+        if not self.is_image:
+            self.player.positionChanged.disconnect(self.position);self.player.durationChanged.disconnect(self.duration)
+            self.player.setVideoOutput(self.owner.video)
+
+class Window(QMainWindow, KinoviUI):
+    def kinovi_save(self):save(self.cfg)
+    def open_user_guide(self):
+        path=ROOT/'Docs'/'User-Guide.html'
+        if not path.is_file():
+            QMessageBox.warning(self,'User guide','Documentation is missing. Extract the Docs folder from the installer into your Studio folder.')
+        elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            QMessageBox.warning(self,'User guide','Could not open the guide. Open the HTML file in the Docs folder manually.')
+    def __init__(self):
+        super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
+        self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
+        self.setWindowTitle('JUSTJAY STUDIO v0.7.0 Alpha — Kinovi test'); self.resize(1450,900); self.setAcceptDrops(True)
+        main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
+        top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY  /  STUDIO'); brand.setStyleSheet('font-size:26px;font-weight:800;color:#b8a4ff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select); top.addStretch();self.balance=QLabel('Not connected');top.addWidget(self.balance)
+        for label,fn in [('Refresh balance',self.refresh_balance),('API key',self.settings),('Refresh models',self.refresh),('Compare prices',self.compare_prices),('Output folder',self.folder)]:
+            b=QPushButton(label);b.clicked.connect(fn);top.addWidget(b)
+            if label in ("Refresh balance","Refresh models","Compare prices"):self.provider_widgets.append(b)
+        tools=QHBoxLayout();outer.addLayout(tools)
+        for label,fn in [('Media library',self.add_from_library),('History',self.history_dialog),('Save project',self.save_project),('Load JSON',self.load_project),('Open creation',self.open_creation),('Model info',self.model_info),('Open logs',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOGS))))]:
+            b=QPushButton(label);b.clicked.connect(fn);tools.addWidget(b)
+        guide=QPushButton('User guide');guide.clicked.connect(self.open_user_guide);tools.addWidget(guide)
+        self.optimize_images=QCheckBox("Auto-optimize images");self.optimize_images.setChecked(self.cfg.get("optimize_images",True));self.optimize_images.setToolTip("Preserve originals; compress oversized upload copies");self.optimize_images.toggled.connect(self.optimization_changed);tools.addWidget(self.optimize_images);tools.addStretch()
+        split=QSplitter(Qt.Horizontal);split.setHandleWidth(12);split.setChildrenCollapsible(False);outer.addWidget(split,1); left=QWidget(); right=QWidget(); left_column=QWidget();left_column_layout=QVBoxLayout(left_column);left_column_layout.setContentsMargins(0,0,0,0);left_column_layout.setSpacing(4);left_scroll=QScrollArea();left_scroll.setWidgetResizable(True);left_scroll.setFrameShape(QFrame.NoFrame);left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff);left_scroll.setWidget(left);left_scroll.setMinimumHeight(0);left_scroll.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);left_column_layout.addWidget(left_scroll,1);split.addWidget(left_column);right_scroll=QScrollArea();right_scroll.setWidgetResizable(True);right_scroll.setFrameShape(QFrame.NoFrame);right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff);right_scroll.setWidget(right);right_scroll.setMinimumHeight(0);right_scroll.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);split.addWidget(right_scroll);split.setStretchFactor(0,1);split.setStretchFactor(1,1);split.setSizes([650,550]);split.handle(1).setToolTip("Drag left or right to resize workspace and preview"); l=QVBoxLayout(left);l.setContentsMargins(8,4,8,4);l.setSpacing(3);r=QVBoxLayout(right)
+        l.addWidget(section_label('01 / MODEL BROWSER'))
+        self.filter_panel=QWidget(); filter_layout=QVBoxLayout(self.filter_panel);filter_layout.setContentsMargins(0,0,0,0);filter_layout.setSpacing(3);l.addWidget(self.filter_panel)
+        filters=QHBoxLayout();filter_layout.addLayout(filters);self.kind=QComboBox();self.kind.addItems(['All','Image','Video','Audio','Other']);filters.addWidget(self.kind);self.mode=QComboBox();self.mode.addItems(['All modes','Text to Video','Image to Video','Reference / OMNI','Transition','Text to Image','Editing','Other / unspecified']);filters.addWidget(self.mode);self.sort=QComboBox();self.sort.addItems(['Name','Price (by unit)','Favorites','Recent']);filters.addWidget(self.sort)
+        self.audio_filter=QComboBox();self.audio_filter.addItems(['All audio','Audio supported','Unknown']);filters.addWidget(self.audio_filter);self.audio_filter.currentIndexChanged.connect(self.filter_models)
+        self.search=QLineEdit();self.search.setPlaceholderText('Search models or providers…');filter_layout.addWidget(self.search)
+        mr=QHBoxLayout();l.addLayout(mr);self.model=QComboBox();self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon);self.model.setMinimumContentsLength(20);self.model.setMaxVisibleItems(12);mr.addWidget(self.model,1);self.star=QPushButton('☆');self.star.setToolTip('Toggle favorite');self.star.clicked.connect(self.favorite);mr.addWidget(self.star);self.filter_toggle=QPushButton("Filters");self.filter_toggle.setCheckable(True);self.filter_toggle.toggled.connect(self.filter_panel.setVisible);mr.addWidget(self.filter_toggle)
+        visibility=QHBoxLayout();filter_layout.addLayout(visibility)
+        self.hide_model_button=QPushButton('Hide selected model');self.hide_model_button.clicked.connect(self.hide_selected_model);visibility.addWidget(self.hide_model_button)
+        manage=QPushButton('Manage models');manage.clicked.connect(self.manage_models);visibility.addWidget(manage)
+        self.show_hidden=QCheckBox('Show hidden');self.show_hidden.toggled.connect(self.filter_models);visibility.addWidget(self.show_hidden)
+        self.model_count=QLabel();filter_layout.addWidget(self.model_count);self.provider_widgets.extend([self.kind,self.mode,self.sort,self.audio_filter,self.search,self.star,self.hide_model_button,manage,self.show_hidden,self.model_count])
+        self.model.currentIndexChanged.connect(self.detail)
+        for w in (self.kind,self.mode,self.sort):w.currentIndexChanged.connect(self.filter_models)
+        self.search.textChanged.connect(self.filter_models)
+        self.info=QLabel('Connect your API key to discover models');self.info.setWordWrap(True);l.addWidget(self.info)
+        l.addWidget(section_label('02 / OMNI REFERENCES — drop files anywhere'));self.list=QListWidget();self.list.setMinimumHeight(75);self.list.setMaximumHeight(115);l.addWidget(self.list);self.list.itemDoubleClicked.connect(lambda _:self.tag())
+        self.list.setSelectionMode(QAbstractItemView.ExtendedSelection);self.list.setToolTip("Select references and press Delete to remove them from this generation. Ctrl/Shift selects multiple references.")
+        self.reference_delete_shortcut=QShortcut(QKeySequence("Delete"),self.list);self.reference_delete_shortcut.setContext(Qt.WidgetWithChildrenShortcut);self.reference_delete_shortcut.activated.connect(self.remove)
+        self.ref_actions=QWidget();row=QGridLayout(self.ref_actions);row.setContentsMargins(0,0,0,0);l.addWidget(self.ref_actions);self.ref_buttons=[]
+        for i,(label,fn) in enumerate([('Add files',self.add_files),('Add from library',self.add_from_library),('Remove',self.remove),('Relink',self.relink),('Role',self.role),('Insert tag',self.tag),('Preview',self.preview_ref)]):
+            b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b,i//4,i%4);self.ref_buttons.append(b)
+            if label=='Relink':b.setToolTip('Replace selected reference from library or local files; preserves tag and role')
+        self.compact_actions=QWidget(); ca=QHBoxLayout(self.compact_actions);ca.setContentsMargins(0,0,0,0);ca.setSpacing(4);l.addWidget(self.compact_actions)
+        for label,fn in [('Image',lambda:self.add(QFileDialog.getOpenFileNames(self,'Images',filter='Images (*.png *.jpg *.jpeg *.webp *.heic)')[0])),('Video',lambda:self.add(QFileDialog.getOpenFileNames(self,'Videos',filter='Videos (*.mp4 *.mov *.webm *.mkv)')[0])),('Audio',lambda:self.add(QFileDialog.getOpenFileNames(self,'Audio',filter='Audio (*.wav *.mp3 *.m4a *.ogg *.webm)')[0])),('Library',self.add_from_library)]:
+            b=QPushButton('+ '+label);b.clicked.connect(fn);ca.addWidget(b)
+        more=QToolButton();more.setText('Manage ▾');more.setPopupMode(QToolButton.InstantPopup);menu=QMenu(more)
+        for b in self.ref_buttons:
+            a=menu.addAction(b.text());a.triggered.connect(b.click)
+        more.setMenu(menu);ca.addWidget(more);ca.addStretch()
+        self.naming_panel=QWidget();nl=QVBoxLayout(self.naming_panel);nl.setContentsMargins(0,0,0,0);nl.setSpacing(3);l.addWidget(self.naming_panel)
+        self.creation_name=QLineEdit();self.creation_name.setPlaceholderText('Creation name (optional — automatic if blank)');nl.addWidget(self.creation_name)
+        naming=QHBoxLayout();nl.addLayout(naming);self.date_folders=QCheckBox('Date folders');self.date_folders.setChecked(self.cfg.get('date_folders',True));naming.addWidget(self.date_folders);self.name_template=QLineEdit(self.cfg.get('name_template','{name}'));self.name_template.setToolTip('Filename template: {name}, {model}, {date}');naming.addWidget(self.name_template);naming.addWidget(QLabel('Filename template'))
+        prompt_header=QHBoxLayout();l.addLayout(prompt_header);prompt_header.addWidget(section_label('03 / PROMPT'));prompt_header.addStretch();self.naming_toggle=QPushButton("Filename");self.naming_toggle.setCheckable(True);self.naming_toggle.toggled.connect(self.naming_panel.setVisible);prompt_header.addWidget(self.naming_toggle);expand=QPushButton('Expand prompt');expand.setToolTip('Open a larger prompt editor');expand.clicked.connect(self.expand_prompt);prompt_header.addWidget(expand);self.prompt=ReferenceEditor();self.prompt.setPlaceholderText('Describe your scene… Type @ to insert a reference.');self.prompt.setMinimumHeight(110);self.prompt.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding);l.addWidget(self.prompt,1);self.counter=QLabel('0 characters');self.prompt.textChanged.connect(lambda:self.counter.setText(f'{len(self.prompt.toPlainText())} characters'));prompt_header.insertWidget(1,self.counter)
+        self.settings_panel=QWidget();settings_layout=QVBoxLayout(self.settings_panel);settings_layout.setContentsMargins(8,0,8,4);settings_layout.setSpacing(3);settings_layout.addWidget(section_label("04 / MODEL SETTINGS"));self.options=CompactSettings();self.form=self.options;settings_layout.addWidget(self.options);left_column_layout.addWidget(self.settings_panel,0)
+        self.budget=QLineEdit(str(self.cfg.get('budget',1)));self.budget.setPlaceholderText('Fixed USD limit');self.budget.setToolTip('Maximum authorized charge in USD')
+        self.spend_mode=QComboBox();self.spend_mode.addItem('Automatic (%)','auto');self.spend_mode.addItem('Fixed ($)','fixed');self.spend_mode.setCurrentIndex(1 if self.cfg.get('spend_mode')=='fixed' else 0)
+        self.tolerance=QSpinBox();self.tolerance.setRange(0,100);self.tolerance.setSuffix('%');self.tolerance.setValue(int(self.cfg.get('spend_tolerance',5)))
+        self.ceiling=QLineEdit(str(self.cfg.get('spend_ceiling','')));self.ceiling.setPlaceholderText('Optional USD ceiling');self.ceiling.setFixedWidth(180);self.ceiling.setToolTip('Absolute maximum per generation; blank means no additional ceiling')
+        self.budget_panel=QWidget();outer.addWidget(self.budget_panel);budgetrow=QHBoxLayout(self.budget_panel);budgetrow.setContentsMargins(0,0,0,0);budgetrow.addWidget(QLabel('Spending protection'));budgetrow.addWidget(self.spend_mode);budgetrow.addWidget(self.tolerance);budgetrow.addWidget(self.budget);budgetrow.addWidget(self.ceiling);self.use_budget=QPushButton('Use validated maximum');self.use_budget.clicked.connect(self.use_quote);budgetrow.addWidget(self.use_budget);budgetrow.addStretch(1)
+
+        self.vivix_rates=QPushButton('Vivix rates');self.vivix_rates.clicked.connect(self.edit_vivix_pricing);self.vivix_rates.hide();tools.addWidget(self.vivix_rates);self.price=QLabel('Quote required before generation');self.price.setStyleSheet('font-size:18px;color:#a9e5b9');self.price.setWordWrap(True);outer.addWidget(self.price)
+        row=QHBoxLayout();outer.addLayout(row);self.qbtn=QPushButton('Validate live price');self.qbtn.clicked.connect(self.get_quote);row.addWidget(self.qbtn);self.gen=QPushButton('GENERATE');self.gen.setObjectName('generate');self.gen.clicked.connect(self.generate);row.addWidget(self.gen);self.gen.setEnabled(False)
+        r.addWidget(section_label('OUTPUT / PREVIEW'))
+        self.filename=QLabel('No output yet');self.filename.setWordWrap(True);r.addWidget(self.filename)
+        self.stack=QStackedWidget();self.stack.setMinimumHeight(180);r.addWidget(self.stack,1)
+        self.picture=QLabel('Your creations appear here');self.picture.setAlignment(Qt.AlignCenter);self.picture.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored);self.stack.addWidget(self.picture)
+        self.video=QVideoWidget();self.video.setAspectRatioMode(Qt.KeepAspectRatio);self.stack.addWidget(self.video)
+        self.original=QPixmap();self.picture.installEventFilter(self);self.video.installEventFilter(self)
+        self.player=QMediaPlayer(self);self.audio=QAudioOutput(self);self.player.setAudioOutput(self.audio);self.player.setVideoOutput(self.video)
+        self.player.tracksChanged.connect(self.inspect_tracks);self.player.mediaStatusChanged.connect(lambda status:self.inspect_tracks() if status==QMediaPlayer.MediaStatus.LoadedMedia else None);self.player.errorOccurred.connect(lambda error,message:self.note('Playback error: '+str(message)))
+        controls=QHBoxLayout();r.addLayout(controls);self.seek=QSlider(Qt.Horizontal);self.seek.setRange(0,0);controls.addWidget(self.seek,1);self.clock=QLabel('0:00 / 0:00');controls.addWidget(self.clock)
+        self.seek.sliderMoved.connect(self.player.setPosition);self.player.durationChanged.connect(lambda d:self.seek.setRange(0,d));self.player.positionChanged.connect(self.media_position)
+        self.loop=QCheckBox('Loop');controls.addWidget(self.loop);self.loop.toggled.connect(lambda on:self.player.setLoops(-1 if on else 1))
+        volume=QSlider(Qt.Horizontal);self.volume=volume;volume.setRange(0,100);volume.setValue(70);volume.setMaximumWidth(90);self.audio.setVolume(.7);volume.valueChanged.connect(lambda v:self.audio.setVolume(v/100));controls.addWidget(QLabel('Vol'));controls.addWidget(volume)
+        row=QGridLayout();r.addLayout(row)
+        self.preview_buttons={}
+        for i,(label,fn) in enumerate([('Play / pause',self.play),('Full screen',self.fullscreen),('Open output',self.open_output),('Download / Save As',self.download_preview),('Open folder',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output())))),('Resume job',self.resume),('Continue Video',self.continue_video)]):
+            b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b,i//3,i%3)
+        for b in [row.itemAt(i).widget() for i in range(row.count())]:
+            if b.text() in ('Play / pause','Full screen','Open output','Download / Save As'):
+                self.preview_buttons[b.text()]=b;b.setEnabled(False)
+        toggle=QPushButton('Technical log');toggle.setCheckable(True);toggle.setChecked(False);r.addWidget(toggle)
+        self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumHeight(190);r.addWidget(self.log);self.log.hide();toggle.toggled.connect(self.log.setVisible);self.statusBar().showMessage('Ready');self.prompt.textChanged.connect(self.invalidate);self.budget.textChanged.connect(self.spending_changed);self.spend_mode.currentIndexChanged.connect(self.spending_changed);self.tolerance.valueChanged.connect(self.spending_changed);self.ceiling.textChanged.connect(self.spending_changed);self.spending_changed()
+        self.job_label=QLabel('Ready');outer.addWidget(self.job_label);self.timer=QTimer(self);self.timer.timeout.connect(self.tick);self.timer.start(1000)
+        self.stop_wait=QPushButton('Stop waiting');self.stop_wait.clicked.connect(self.stop_polling);self.stop_wait.setEnabled(False);row.addWidget(self.stop_wait,3,0,1,3)
+        self.shell=Shell(self,outer,top,tools,split);self.render_refs()
+        self.provider_select.currentIndexChanged.connect(self.switch_provider)
+        if self.cfg.get("provider")=="kinovi":self.provider_select.setCurrentIndex(2)
+        elif self.cfg.get("provider")=="vivix":self.provider_select.setCurrentIndex(1)
+        elif self.key: QTimer.singleShot(0,self.refresh)
+    def switch_provider(self,*args):
+        new=self.provider_select.currentData()
+        if new==self.provider:return
+        if self.provider=='vivix':self.cfg['vivix_settings']=self.values()
+        elif self.provider=='kinovi':self.kinovi_models=self.models;self.cfg['kinovi_settings']=self.values()
+        else:self.mart_models=self.models;self.cfg['mart_settings']=self.values()
+        self.provider=new;self.cfg['provider']=new;save(self.cfg);self.current=None;self.quoted=None;self.fields={};self.form.clear();self.model.blockSignals(True);self.model.clear()
+        for w in self.provider_widgets:w.setVisible(new!='vivix')
+        for w in (self.mode,self.audio_filter):w.setVisible(new=='mart')
+        self.budget_panel.setVisible(new=='mart');self.qbtn.setVisible(new!='vivix');self.balance.setVisible(new!='vivix');self.balance.setText('Not connected');self.qbtn.setText('Validate live price');self.qbtn.setEnabled(True);self.model.blockSignals(False)
+        if new=='vivix':
+            self.models=[{'id':k,'display_name':v,'type':'video'} for k,v in VIVIX_MODELS.items()];self.model.blockSignals(True)
+            for m in self.models:self.model.addItem(m['display_name'],m)
+            self.model.setCurrentIndex(max(0,list(VIVIX_MODELS).index(self.cfg['vivix_model']) if self.cfg.get('vivix_model') in VIVIX_MODELS else 0));self.model.blockSignals(False);self.detail()
+        elif new=='kinovi':
+            self.models=self.kinovi_models;self.kinovi_filter()
+            if self.kkey:self.kinovi_refresh()
+        else:
+            self.models=self.mart_models;self.pending_restore={'model':self.cfg.get('model'),'settings':self.cfg.get('mart_settings',{})};self.filter_models()
+            if self.key:self.refresh()
+        self.invalidate()
+    def vivix_detail(self):
+        m=self.model.currentData()
+        if not m:return
+        old=self.values() or self.cfg.get('vivix_settings',{});self.current=m;self.schema={};self.fields={};self.form.clear();self.cfg['vivix_model']=m['id'];save(self.cfg)
+        for k,label,vals,default,width in [('aspect_ratio','Aspect Ratio',['16:9','9:16','1:1','4:3','3:4'],'16:9',110),('duration','Duration',list(range(5,16)),10,110),('resolution','Resolution',['720p','1080p','1440p'],'720p',110),('pe_mode','Enhancement',['standard','enhanced'],'standard',130)]:
+            w=QComboBox()
+            for v in vals:w.addItem(str(v),v)
+            w.setCurrentIndex(max(0,w.findData(old.get(k,default))));w.setFixedWidth(width);self.fields[k]=w;self.form.addRow(label,w);w.currentIndexChanged.connect(self.vivix_changed)
+        w=QLineEdit();w.setPlaceholderText('Random');w.setText(str(old.get('seed','')));w.setFixedWidth(130);self.fields['seed']=w;self.form.addRow('Seed',w);w.textChanged.connect(self.vivix_changed)
+        self.info.setText('Vivix · OMNI: 8 images / 4 videos / 4 audio · or keyframes · Direct billing');self.invalidate()
+    def vivix_changed(self,*args):
+        self.cfg['vivix_settings']=self.values();save(self.cfg);self.invalidate()
+    def vivix_cost(self):
+        v=self.values()
+        images,video,audio,keys=reference_stats(self.refs,self.optimize_images.isChecked())
+        return vivix_estimate(self.current['id'],v['resolution'],v['duration'],images,self.cfg.get('vivix_pricing',VIVIX_PRICING),video,audio,keys)
+    def edit_vivix_pricing(self):
+        raw,ok=QInputDialog.getMultiLineText(self,'Vivix estimated pricing','Editable promotional rates (USD/sec), reference fee and credit purchase price:',json.dumps({**VIVIX_PRICING,**self.cfg.get('vivix_pricing',{})},indent=2))
+        if not ok:return
+        try:
+            config=json.loads(raw)
+            for model in VIVIX_MODELS:
+                for res in ('720p','1080p','1440p'):vivix_estimate(model,res,10,1,config)
+        except Exception as e:return QMessageBox.warning(self,'Invalid pricing',str(e))
+        self.cfg['vivix_pricing']=config;save(self.cfg);self.update_price()
+    def generate_vivix(self):
+        if self.active_job:return
+        if not self.vkey:return self.settings()
+        try:
+            project=self.project_data();v=self.values();prompt=self.prompt.toPlainText().strip();refs=list(self.refs)
+            if not prompt:raise ValueError('Enter a prompt')
+            reference_stats(refs,self.optimize_images.isChecked())
+            body={'model':self.current['id'],'pe_mode':v['pe_mode'],'jobs':[{'prompt':prompt,'duration':v['duration'],'aspect_ratio':v['aspect_ratio'],'resolution':v['resolution']}]}
+            if v.get('seed','')!='':
+                seed=int(v['seed']);assert 0<=seed<=2147483647,'Seed must be 0–2147483647';body['seed']=seed
+        except Exception as e:return QMessageBox.warning(self,'Vivix settings',str(e))
+        try:pricing=self.vivix_cost()
+        except Exception as e:return QMessageBox.warning(self,'Vivix pricing',str(e))
+        if QMessageBox.question(self,'Vivix paid generation',vivix_cost_label(pricing)+'\nSubmit directly to Vivix? Provider charges apply; no Studio price limit.')!=QMessageBox.Yes:return
+        a=Vivix(self.vkey);out=self.output();date=time.strftime('%Y-%m-%d');name=self.creation_name.text().strip() or VIVIX_MODELS[body['model']];dest=out/date if self.date_folders.isChecked() else out;dest.mkdir(parents=True,exist_ok=True);base=(self.name_template.text() or '{name}').replace('{name}',name).replace('{model}',VIVIX_MODELS[body['model']]).replace('{date}',date);opt=self.optimize_images.isChecked();uid=str(uuid.uuid4());self.active_title=name+' • Vivix';self.active_status='Submitting';self.last_request=safe_request(body)
+        def work(status):
+            manifest=job_folder(out,'Pending')/(uid+'.json');record={'provider':'vivix','pricing_estimate':pricing,'creation_name':name,'output_folder':str(dest),'output_root':str(out),'filename_base':base,'request':body,'endpoint':'/v1/videos/jobs','project':project,'references':[str(p) for _,_,p in refs],'started_at':time.time()};write_json(manifest,record)
+            try:
+                def upload(p,k):
+                    status('Uploading Vivix '+k.lower()+' reference')
+                    if k=='Image' and opt:p=prepare_image(p,ROOT/'UploadCache')
+                    return a.upload(p,k)
+                attach_references(body['jobs'][0],refs,upload)
+                if QThread.currentThread().isInterruptionRequested():raise RuntimeError('Stopped waiting before submission')
+                write_json(manifest,record);record['response']=a.submit(body);write_json(manifest,record)
+                return self.finish_vivix(a,record,manifest,status)
+            except Exception:
+                if manifest.exists():move_job(manifest,record,out,'Interrupted')
+                raise
+        self.task(work,self.finished,kind='generation')
+    def finish_vivix(self,a,record,manifest,status):
+        result=record['response'];id=result['job_id'];previous=None
+        while result.get('status') in ('queued','processing'):
+            if result['status']!=previous:status('Generation status: '+result['status']);previous=result['status']
+            for _ in range(5):
+                if QThread.currentThread().isInterruptionRequested():raise RuntimeError('Stopped waiting; remote Vivix job may continue. Resume using manifest.')
+                time.sleep(1)
+            result=a.poll(id);record['response']=result;write_json(manifest,record)
+        if result.get('status')!='succeeded':raise RuntimeError('Vivix job '+str(result.get('status'))+': '+str(result.get('error')))
+        dest=Path(record['output_folder']);dest.mkdir(parents=True,exist_ok=True);stem=creation_stem(dest,record['filename_base']);p=dest/(stem+'.mp4');tmp=p.with_suffix('.mp4.part')
+        try:a.download(result['video_url'],tmp);tmp.replace(p)
+        finally:tmp.unlink(missing_ok=True)
+        record.update(outputs=[str(p)],completed_at=time.time());write_json(dest/(stem+'.json'),record);manifest.unlink(missing_ok=True)
+        return [str(p)],{**result,'provider':'vivix','pricing_estimate':record.get('pricing_estimate')},False
+    def expand_prompt(self):
+        dialog=QDialog(self);dialog.setWindowTitle('JUSTJAY / Expanded prompt editor')
+        dialog.setWindowFlag(Qt.WindowMaximizeButtonHint,True)
+        dialog.setSizeGripEnabled(True);dialog.resize(900,650)
+        layout=QVBoxLayout(dialog)
+        layout.addWidget(QLabel('PROMPT — Type @ to insert a reference.'))
+        editor=ReferenceEditor(dialog);editor.set_references(list(self.prompt.entries))
+        editor.setPlainText(self.prompt.toPlainText());layout.addWidget(editor,1)
+        cursor=editor.textCursor();cursor.setPosition(self.prompt.textCursor().position());editor.setTextCursor(cursor)
+        footer=QHBoxLayout();layout.addLayout(footer)
+        count=QLabel();footer.addWidget(count);footer.addStretch()
+        def update_count():count.setText(f'{len(editor.toPlainText())} characters')
+        editor.textChanged.connect(update_count);update_count()
+        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText('Apply prompt')
+        buttons.button(QDialogButtonBox.Ok).setAutoDefault(False)
+        buttons.button(QDialogButtonBox.Cancel).setAutoDefault(False)
+        buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);footer.addWidget(buttons)
+        editor.setFocus()
+        if dialog.exec()==QDialog.Accepted:
+            value=editor.toPlainText();position=editor.textCursor().position()
+            if value!=self.prompt.toPlainText():
+                cursor=self.prompt.textCursor();cursor.beginEditBlock();cursor.select(QTextCursor.Document);cursor.insertText(value);cursor.endEditBlock()
+            cursor=self.prompt.textCursor();cursor.setPosition(position);self.prompt.setTextCursor(cursor)
+            self.prompt.setFocus()
+    def note(self,s):
+        if str(s).startswith('Generation status: '):self.active_status=str(s).split(': ',1)[1]
+        msg=str(s).replace(self.key,'[redacted]') if self.key else str(s);msg=msg.replace(self.vkey,'[redacted]') if self.vkey else msg;msg=msg.replace(self.kkey,'[redacted]') if self.kkey else msg;msg=redact(msg);self.log.appendPlainText(msg);self.statusBar().showMessage('Generation active — see technical log' if self.active_job else msg);diagnostic(msg)
+    def invalidate(self,*a):
+        self.revision+=1;self.quoted=None;self.kinovi_quote=None;self.update_price()
+    def spending_changed(self,*args):
+        auto=self.spend_mode.currentData()=='auto'
+        self.tolerance.setVisible(auto);self.ceiling.setVisible(auto);self.budget.setVisible(not auto);self.use_budget.setVisible(not auto)
+        self.cfg.update(spend_mode=self.spend_mode.currentData(),spend_tolerance=self.tolerance.value(),spend_ceiling=self.ceiling.text(),budget=self.budget.text());save(self.cfg)
+        self.invalidate()
+    def budget_value(self):
+        if self.spend_mode.currentData()=='auto':
+            if not self.quoted:return None
+            return authorized_limit(self.quoted[1].get('max_cost_usd'),self.tolerance.value(),self.ceiling.text())
+        try:
+            v=float(self.budget.text().strip())
+            return v if math.isfinite(v) and 0.0001<=v<=10000 else None
+        except ValueError:return None
+    def set_balance(self,b):
+        try:
+            v=float(b.get('available_usd'));self.available=v if math.isfinite(v) else None
+        except (ValueError,TypeError):self.available=None
+        self.balance.setText('Available $'+str(b.get('available_usd','?')));self.update_price()
+    def refresh_balance(self):
+        if self.provider=="kinovi":return self.kinovi_refresh_balance()
+        if self.provider=="vivix":return
+        if not self.key:return self.settings()
+        a=API(self.key);self.task(lambda s:a.call('GET','/v1/balance',headers={'Cache-Control':'no-cache'}),lambda b:self.set_balance(b) if a.key==self.key and self.provider=="mart" else None)
+    def use_quote(self):
+        if not self.quoted:return self.note('Get a live quote first.')
+        v=self.quoted[1].get('max_cost_usd')
+        if isinstance(v,(int,float)) and math.isfinite(v):
+            previous=self.quoted;self.budget.setText(str(v));self.quoted=previous;self.update_price()
+    def update_price(self,*args):
+        self.vivix_rates.setVisible(self.provider=="vivix")
+        if self.provider=="kinovi":return self.kinovi_update_price()
+        if self.provider=="vivix":
+            self.price.setStyleSheet('font-size:18px;color:#a9e5b9');valid=True
+            try:
+                e=self.vivix_cost();msg=vivix_cost_label(e)+f" · Base ${e['base_usd']:.4f} / Images ${e['image_usd']:.4f} / Video ${e['video_usd']:.4f} / Audio ${e['audio_usd']:.4f}"
+            except Exception as e:msg='Vivix: '+str(e);valid=False
+            self.price.setText(msg if self.vkey else msg+' · Enter API key');self.gen.setEnabled(bool(valid and self.current and self.vkey and self.prompt.toPlainText().strip() and not self.active_job));return
+        self.gen.setEnabled(False);color='#a9e5b9';msg='Validate live price to calculate your spending limit' if self.spend_mode.currentData()=='auto' else 'Quote required before generation'
+        if self.quoted:
+            p,q,_=self.quoted;v=q.get('max_cost_usd');b=self.budget_value();msg=f"Estimate ${q.get('cost_usd')}  •  Validated maximum ${v}  •  Your limit ${b}"
+            reason=''
+            if q.get('valid') is not True or not isinstance(v,(int,float)) or not math.isfinite(v):reason='Invalid quote'
+            elif b is None:reason='Enter a valid spending limit'
+            elif v<0 or v>b:reason='Exceeds spending limit'
+            elif q.get('within_max_cost') is False:reason='Validation exceeds requested limit'
+            elif self.available is not None and v>self.available:reason='Insufficient available balance — refresh balance'
+            if reason:color='#ff9999';msg+='  •  '+reason
+            else:self.gen.setEnabled(self.active_job is None)
+        self.price.setStyleSheet('font-size:18px;color:'+color);self.price.setText(msg)
+    def tick(self):
+        if self.active_job:
+            elapsed=int(time.monotonic()-self.started);self.job_label.setText(f'{getattr(self,"active_title","Creation")} • {getattr(self,"active_status","Working")} • {elapsed//60:02d}:{elapsed%60:02d} elapsed')
+    def stop_polling(self):
+        if self.active_job:
+            self.active_job.requestInterruption();self.stop_wait.setEnabled(False);self.note('Stop requested; remote job is not canceled. Resume using its manifest.')
+    def task(self,fn,done,kind='general'):
+        if kind=='generation' and self.active_job:return
+        w=Worker(fn);self.jobs[w]=(done,kind);w.status.connect(self.note);w.done.connect(self.task_done);w.error.connect(self.task_error);w.finished.connect(self.task_cleanup)
+        if kind=='generation':
+            self.active_job=w;self.started=time.monotonic();self.stop_wait.setEnabled(True);self.tick();self.update_price()
+        if kind=='quote':self.qbtn.setEnabled(False)
+        w.start()
+    def release_task(self,w):
+        if w is self.active_job:
+            self.active_job=None;self.stop_wait.setEnabled(False);self.job_label.setText('No active job')
+        if self.jobs[w][1]=='quote':self.qbtn.setEnabled(True)
+        self.update_price()
+    def task_done(self,x):
+        w=self.sender();done,kind=self.jobs[w];self.release_task(w);done(x)
+    def task_error(self,e):
+        w=self.sender();self.release_task(w);self.note(e)
+        if e.startswith('Stopped waiting'):return
+        try:d=json.loads(e[e.index('{'):]);err=d.get('error',{});msg=err.get('message',e) if isinstance(err,dict) else str(err)
+        except (ValueError,TypeError,AttributeError):msg=e
+        box=QMessageBox(self);box.setIcon(QMessageBox.Warning);box.setWindowTitle('Request failed');box.setText((msg if len(msg)<700 else 'Request failed. See technical details.')+('\n\n'+e.split('\n\n',1)[1] if '\n\n' in e else ''));box.setDetailedText(e);box.exec()
+    def task_cleanup(self):
+        w=self.sender();self.jobs.pop(w,None);w.deleteLater();self.update_price()
+    def settings(self):
+        if self.provider=="kinovi":return self.kinovi_settings()
+        if self.provider=="vivix":
+            k,ok=QInputDialog.getText(self,"Vivix API key","Stored in Windows Credential Manager:",QLineEdit.Password,self.vkey)
+            if ok and k.strip():self.vkey=k.strip();keyring.set_password(VIVIX_SERVICE,"api",self.vkey);self.invalidate()
+            return
+        k,ok=QInputDialog.getText(self,'MartLLM API key','Key stays in Windows credential storage:',QLineEdit.Password,self.key)
+        if ok and k.strip():self.key=k.strip();keyring.set_password(SERVICE,'api',self.key);self.cache.clear();self.model_cache.clear();self.available=None;self.invalidate();self.refresh()
+    def output(self):
+        p=Path(self.cfg.get('output',str(ROOT/'Output')));p.mkdir(parents=True,exist_ok=True);return p
+    def folder(self):
+        p=QFileDialog.getExistingDirectory(self,'Output folder',str(self.output()))
+        if p:self.cfg['output']=p;save(self.cfg)
+    def refresh(self):
+        if self.provider=="kinovi":return self.kinovi_refresh()
+        if self.provider=="vivix":return
+        if not self.key:return self.settings()
+        a=API(self.key)
+        def work(s):return a.call('GET','/v1/models?type=image,video'),a.call('GET','/v1/balance')
+        def done(x):
+            if a.key!=self.key or self.provider!="mart":return
+            data,b=x;self.models=data.get('data',[]) if isinstance(data,dict) else data;self.set_balance(b);self.filter_models()
+        self.task(work,done)
+    def compare_prices(self):
+        if self.provider=="kinovi":return self.kinovi_prices()
+        if self.provider=="vivix":return
+        if not self.models:return self.note('Refresh models first.')
+        dlg=QDialog(self);dlg.setWindowTitle('JUSTJAY / Catalog price comparison');dlg.resize(1000,650)
+        layout=QVBoxLayout(dlg);heading=QLabel('MODEL PRICE COMPARISON');heading.setStyleSheet('font-size:22px;font-weight:700;color:#b8a4ff');layout.addWidget(heading)
+        controls=QHBoxLayout();layout.addLayout(controls)
+        kind=QComboBox();kind.addItems(['Video','Image','Audio','Other','All']);controls.addWidget(kind)
+        unit=QComboBox();controls.addWidget(unit); af=QComboBox();af.addItems(['All audio','Audio supported','Unknown']);controls.addWidget(af);res=QComboBox();res.addItems(['Catalog base','480p','720p','1080p']+sorted({str(r.get('resolution')) for m in self.models for r in (m.get('pricing') or {}).get('resolutions',[]) if r.get('resolution') not in (None,'480p','720p','1080p')}));controls.addWidget(res)
+        search=QLineEdit();search.setPlaceholderText('Search models…');controls.addWidget(search,1)
+        seconds=QSpinBox();seconds.setRange(1,300);seconds.setValue(12);seconds.setSuffix(' s');controls.addWidget(QLabel('Compare duration'));controls.addWidget(seconds)
+        table=QTableWidget(0,6);table.setHorizontalHeaderLabels(['Model','Type','Billing unit','USD / unit','Estimated USD','Audio']);table.setSelectionBehavior(QAbstractItemView.SelectRows);table.setSelectionMode(QAbstractItemView.SingleSelection);table.setEditTriggers(QAbstractItemView.NoEditTriggers);table.horizontalHeader().setSectionResizeMode(0,QHeaderView.Stretch);layout.addWidget(table,1)
+        summary=QLabel();summary.setWordWrap(True);layout.addWidget(summary)
+        notice=QLabel('Advertised catalog rates only. Estimates assume linear per-second billing or one image. Duration, resolution, audio, references and seller availability may change the actual price. Get a live quote before generating.');notice.setWordWrap(True);layout.addWidget(notice)
+        buttons=QHBoxLayout();layout.addLayout(buttons);buttons.addStretch();choose=QPushButton('Use selected model');buttons.addWidget(choose);close=QPushButton('Close');buttons.addWidget(close);close.clicked.connect(dlg.reject)
+        include_hidden=QCheckBox('Include hidden models');layout.insertWidget(2,include_hidden)
+        def fill(*args):
+            rows=[m for m in self.models if (include_hidden.isChecked() or m['id'] not in self.hidden_ids()) and (kind.currentText()=='All' or model_type(m)==kind.currentText()) and (unit.currentText()=='All units' or rate(m)[1]==unit.currentText()) and audio_match({**m,**self.model_cache.get(m['id'],{})},af.currentText()) and all(t in m['id'].lower() for t in search.text().lower().split())]
+            rows.sort(key=lambda m:(resolution_rate(m,res.currentText())[0] is None,rate(m)[1],resolution_rate(m,res.currentText())[0] if resolution_rate(m,res.currentText())[0] is not None else float('inf'),m['id']))
+            table.setSortingEnabled(False);table.setRowCount(len(rows))
+            for i,m in enumerate(rows):
+                v,u=resolution_rate(m,res.currentText());est=v*seconds.value() if v is not None and u in ('second','seconds') else v if v is not None and u in ('image','images') else None
+                for j,val in enumerate([model_name(m),model_type(m),u or 'Unknown',v,est,audio_cap({**m,**self.model_cache.get(m['id'],{})})]):
+                    item=QTableWidgetItem()
+                    if val is None:item.setText('—')
+                    elif isinstance(val,(int,float)):item.setData(Qt.DisplayRole,val)
+                    else:item.setText(val)
+                    item.setData(Qt.UserRole,m['id']);table.setItem(i,j,item)
+            summary.setText(f'{len(rows)} models • sorted by billing unit, then lowest advertised rate • click a column to sort')
+            table.setSortingEnabled(True)
+        def units(*args):
+            unit.blockSignals(True);unit.clear();unit.addItem('All units');unit.addItems(sorted({rate(m)[1] for m in self.models if rate(m)[1] and (kind.currentText()=='All' or model_type(m)==kind.currentText())}));unit.blockSignals(False);fill()
+        selected=[]
+        def pick(*args):
+            item=table.item(table.currentRow(),0)
+            if item:selected.append(item.data(Qt.UserRole));dlg.accept()
+        choose.clicked.connect(pick);table.cellDoubleClicked.connect(pick);kind.currentIndexChanged.connect(units);unit.currentIndexChanged.connect(fill);search.textChanged.connect(fill);seconds.valueChanged.connect(fill);af.currentIndexChanged.connect(fill);res.currentIndexChanged.connect(fill);include_hidden.toggled.connect(fill);units()
+        if dlg.exec() and selected:
+            for w in (self.kind,self.mode,self.sort,self.search):w.blockSignals(True)
+            self.audio_filter.blockSignals(True);self.audio_filter.setCurrentText('All audio');self.audio_filter.blockSignals(False);self.kind.setCurrentText('All');self.mode.setCurrentText('All modes');self.sort.setCurrentText('Name');self.search.clear()
+            for w in (self.kind,self.mode,self.sort,self.search):w.blockSignals(False)
+            if selected[0] in self.hidden_ids():self.show_hidden.setChecked(True)
+            self.filter_models()
+            for i in range(self.model.count()):
+                if self.model.itemData(i)['id']==selected[0]:self.model.setCurrentIndex(i);break
+
+    def hidden_ids(self):
+        return set(self.cfg.get('hidden_models',[]))
+    def set_hidden_ids(self,ids):
+        self.cfg['hidden_models']=sorted(ids);save(self.cfg);self.filter_models()
+    def hide_selected_model(self):
+        m=self.model.currentData()
+        if not m:return
+        ids=self.hidden_ids();mid=m['id']
+        if mid in ids:ids.remove(mid)
+        else:ids.add(mid)
+        self.set_hidden_ids(ids)
+    def manage_models(self):
+        d=QDialog(self);d.setWindowTitle('JUSTJAY / Manage models');d.resize(900,650)
+        layout=QVBoxLayout(d);search=QLineEdit();search.setPlaceholderText('Search model names or IDs…');layout.addWidget(search)
+        mode=QComboBox();mode.addItems(['All models','Visible models','Hidden models']);layout.addWidget(mode)
+        listing=QListWidget();listing.setSelectionMode(QAbstractItemView.ExtendedSelection);layout.addWidget(listing,1)
+        count=QLabel();layout.addWidget(count);buttons=QHBoxLayout();layout.addLayout(buttons)
+        def refresh(*args):
+            ids=self.hidden_ids();listing.clear();catalog={m['id']:model_name(m) for m in self.models}
+            for mid in ids:catalog.setdefault(mid,mid)
+            for mid,name in sorted(catalog.items()):
+                hidden=mid in ids
+                if mode.currentIndex()==1 and hidden or mode.currentIndex()==2 and not hidden:continue
+                if not all(t in (mid+' '+name).lower() for t in search.text().lower().split()):continue
+                item=QListWidgetItem(('[Hidden] ' if hidden else '')+name+' — '+mid);item.setData(Qt.UserRole,mid);listing.addItem(item)
+            count.setText(f'{listing.count()} matching • {len(ids)} hidden IDs')
+        def change(hide):
+            selected={i.data(Qt.UserRole) for i in listing.selectedItems()};ids=self.hidden_ids();self.set_hidden_ids(ids|selected if hide else ids-selected);refresh()
+        def restore_all():
+            if QMessageBox.question(d,'Restore all','Restore all hidden models?')==QMessageBox.Yes:self.set_hidden_ids(set());refresh()
+        for label,fn in [('Select all',listing.selectAll),('Hide selected',lambda:change(True)),('Restore selected',lambda:change(False)),('Restore all',restore_all),('Close',d.accept)]:
+            b=QPushButton(label);b.clicked.connect(fn);buttons.addWidget(b)
+        search.textChanged.connect(refresh);mode.currentIndexChanged.connect(refresh);refresh();d.exec()
+    def favorite(self):
+        m=self.model.currentData()
+        if not m:return
+        f=self.cfg.setdefault('favorites',[]);mid=m['id']
+        if mid in f:f.remove(mid)
+        else:f.append(mid)
+        save(self.cfg);self.star.setText('★' if mid in f else '☆')
+        if self.sort.currentText()=='Favorites':self.filter_models()
+    def filter_models(self,*args):
+        if self.provider=="kinovi":return self.kinovi_filter()
+        if self.provider=="vivix":return
+        old=self.model.currentData();mid=old['id'] if old else self.cfg.get('model','');k=self.kind.currentText();mode=self.mode.currentText();query=self.search.text().lower().strip();sort=self.sort.currentText();fav=self.cfg.get('favorites',[]);recent=self.cfg.get('recent',[])
+        rows=[m for m in self.models if (self.show_hidden.isChecked() or m['id'] not in self.hidden_ids()) and (k=='All' or model_type(m)==k) and (mode=='All modes' or model_mode(m)==mode) and audio_match({**m,**self.model_cache.get(m['id'],{})},self.audio_filter.currentText()) and all(t in (m['id']+' '+model_name(m)).lower() for t in query.split())]
+        if sort=='Favorites':rows=[m for m in rows if m['id'] in fav]
+        if sort=='Recent':rows=[m for m in rows if m['id'] in recent]
+        rows.sort(key=lambda m: (rate(m)[1],rate(m)[0] if rate(m)[0] is not None else float('inf'),m['id']) if sort=='Price (by unit)' else (recent.index(m['id']),) if sort=='Recent' else (m['id'],))
+        self.model_count.setText(f'Showing {len(rows)} of {len(self.models)} models • {sum(m["id"] in self.hidden_ids() for m in self.models)} hidden')
+        self.model.blockSignals(True);self.model.clear();ix=-1
+        for m in rows:
+            v,u=rate(m);label=('[Hidden] ' if m['id'] in self.hidden_ids() else '')+model_name(m)+(f'  |  ${v:g}/{u}' if v is not None else '')
+            self.model.addItem(label,m);self.model.setItemData(self.model.count()-1,m['id'],Qt.ToolTipRole)
+            if m['id']==mid:ix=self.model.count()-1
+        self.model.setCurrentIndex(ix);self.model.blockSignals(False)
+        self.hide_model_button.setText('Restore selected model' if ix>=0 and mid in self.hidden_ids() else 'Hide selected model');self.hide_model_button.setEnabled(ix>=0)
+        if ix<0:
+            self.current=None;self.schema={};self.invalidate();self.info.setText(f'{len(rows)} matching models — select a model' if rows else 'No matching models. Audio generation is not enabled in this release.' if k=='Audio' else 'No matching models');self.star.setText('☆')
+            self.form.clear()
+            self.fields={}
+        elif not self.current or self.current['id']!=mid:self.detail()
+    def detail(self,*args):
+        if self.provider=="kinovi":return self.kinovi_detail()
+        if self.provider=="vivix":return self.vivix_detail()
+        m=self.model.currentData();self.invalidate()
+        self.hide_model_button.setEnabled(bool(m));self.hide_model_button.setText('Restore selected model' if m and m['id'] in self.hidden_ids() else 'Hide selected model')
+        if not m:return
+        self.schema={};self.current=m;self.fields={};
+        self.form.clear()
+        mid=m['id'];a=API(self.key);self.star.setText('★' if mid in self.cfg.get('favorites',[]) else '☆')
+        def done(d):
+            if self.provider!='mart' or not self.current or self.current['id']!=mid or self.key!=a.key:return
+            self.invalidate();self.schema=schema_of(d);self.current={**m,**d};self.info.setText(pricing_text(self.current));self.model_cache[mid]=d;
+            try:cache_schema(mid,d)
+            except OSError:pass
+            self.form.clear()
+            self.fields={}
+            for k,p in sorted(self.schema.get('properties',{}).items(), key=lambda item: {'aspect_ratio':0,'duration_seconds':1,'duration':1,'resolution':2}.get(item[0],3 if item[0] in audio_fields(self.current) else 4)):
+                if k in ('model','prompt','image','image_url','end_image_url','video_url','audio_url') or k.startswith(('input_','reference_')) or k.endswith('_urls') or 'const' in p:continue
+                if p.get('type') not in ('boolean','integer','number','string','array','object') and 'enum' not in p:continue
+                if 'enum' in p:
+                    w=QComboBox()
+                    for v in p['enum']:w.addItem(str(v),v)
+                    default=p.get('default',12 if k in ('duration_seconds','duration') else None);i=w.findData(default)
+                    if i>=0:w.setCurrentIndex(i)
+                    w.currentIndexChanged.connect(self.invalidate)
+                elif p.get('type')=='boolean':
+                    is_audio=k in audio_fields(self.current)
+                    w=QComboBox();w.setObjectName('booleanSetting');w.setMinimumHeight(38)
+                    if is_audio and k not in self.schema.get('required',[]):w.addItem('Auto',None)
+                    w.addItem('Off' if is_audio else 'OFF — Disabled',False)
+                    w.addItem('On' if is_audio else 'ON — Enabled',True)
+                    initial=self.cfg.get('audio_preferences',{}).get(mid,{}).get(k,None if k not in self.schema.get('required',[]) else p.get('default',True)) if is_audio else p.get('default',False)
+                    w.setCurrentIndex(max(0,w.findData(initial)))
+                    def style_boolean(index,widget=w):
+                        widget.setStyleSheet('QComboBox { background:#302941; color:#d8c4ff; border:1px solid #8d79d6; font-weight:bold; }' if widget.currentData() is None else 'QComboBox { background:#203c35; color:#b8f5d0; border:1px solid #579d80; font-weight:bold; }' if widget.currentData() is True else 'QComboBox { background:#392c32; color:#ffb8b8; border:1px solid #a16b77; font-weight:bold; }')
+                    style_boolean(w.currentIndex());w.currentIndexChanged.connect(style_boolean)
+                    w.currentIndexChanged.connect(self.invalidate)
+                    if is_audio:w.currentIndexChanged.connect(lambda index,k=k,mid=mid,widget=w:self.remember_audio(mid,k,widget.currentData()))
+                elif p.get('type')=='integer':w=QSpinBox();w.setRange(int(p.get('minimum',0)),int(min(p.get('maximum',2147483647),2147483647)));w.setValue(int(p.get('default',12 if 'duration' in k else w.minimum())));w.valueChanged.connect(self.invalidate)
+                elif p.get('type')=='number':w=QDoubleSpinBox();w.setDecimals(6);w.setRange(float(p.get('minimum',-1e9)),float(p.get('maximum',1e9)));w.setValue(float(p.get('default',0)));w.valueChanged.connect(self.invalidate)
+                elif p.get('type') in ('array','object'):w=QLineEdit(json.dumps(p['default']) if 'default' in p else '');w.setProperty('jsonParameter',True);w.setPlaceholderText('JSON '+p['type']+' (optional if blank)');w.textChanged.connect(self.invalidate)
+                else:w=QLineEdit(str(p.get('default','')));w.textChanged.connect(self.invalidate)
+                if isinstance(w,QComboBox):
+                    w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon);w.setMinimumContentsLength(0);w.setFixedWidth(90 if w.objectName()=='booleanSetting' and k in audio_fields(self.current) else 280 if w.objectName()=='booleanSetting' else 110 if k in ('aspect_ratio','duration_seconds','duration','resolution') else 130)
+                    for idx in range(w.count()):
+                        tip={None:'Use provider default',False:'Request silent video',True:'Request generated soundtrack'}.get(w.itemData(idx),w.itemText(idx)) if w.objectName()=='booleanSetting' and k in audio_fields(self.current) else w.itemText(idx)
+                        w.setItemData(idx,tip,Qt.ToolTipRole)
+                elif isinstance(w,(QSpinBox,QDoubleSpinBox)):w.setMaximumWidth(180)
+                elif isinstance(w,QLineEdit) and not w.property('jsonParameter'):w.setMaximumWidth(360)
+                w.setToolTip(('Auto: provider default; On: request soundtrack; Off: request silent video. '+p.get('description','')) if k in audio_fields(self.current) and w.objectName()=='booleanSetting' else p.get('description',''));self.form.addRow('Duration' if k=='duration_seconds' else k.replace('_',' ').title(),w);self.fields[k]=w
+            if self.pending_restore and self.pending_restore.get('model')==mid:
+                restore=self.pending_restore;self.pending_restore=None;self.restore_values(restore.get('settings',{}))
+            self.cfg['model']=mid;self.cfg['recent']=[mid]+[x for x in self.cfg.get('recent',[]) if x!=mid][:19];save(self.cfg)
+        if mid in self.model_cache:done(self.model_cache[mid])
+        else:self.task(lambda s:a.call('GET','/v1/models/'+quote(mid,safe='/')),done)
+    def remember_audio(self,mid,k,on):
+        self.cfg.setdefault('audio_preferences',{}).setdefault(mid,{})[k]=on;save(self.cfg)
+    def model_info(self):
+        if self.provider=="kinovi":return self.kinovi_info()
+        if self.provider=="vivix":return QMessageBox.information(self,"Vivix model",str(self.current)+"\n5–15 seconds; 8 images / 4 videos / 4 audio or keyframes; direct billing.")
+        if not self.current or not self.schema:return self.note('Select a model and wait for its schema.')
+        d=QDialog(self);d.setWindowTitle('Model information');d.resize(850,650);l=QVBoxLayout(d);tabs=QTabWidget();l.addWidget(tabs)
+        for title,content in [('Capabilities',pricing_text(self.current)+'\n\n'+json.dumps(self.current.get('media_options',{}),indent=2)),('Raw schema',json.dumps(self.current,indent=2)),('Current settings',json.dumps(self.values(),indent=2)),('API Request',json.dumps(self.last_request or {'note':'No submission yet; current settings are not a submitted request.'},indent=2))]:
+            e=QPlainTextEdit(content);e.setReadOnly(True);tabs.addTab(e,title)
+        price=QPlainTextEdit();price.setReadOnly(True);v,u=rate(self.current);duration=self.values().get('duration_seconds',12);lines=['Catalog estimates — validate before generating','Resolution | USD / unit | Estimated total'];
+        for rr in (self.current.get('pricing') or {}).get('resolutions',[]):
+            rv,ru=resolution_rate(self.current,rr.get('resolution'));lines.append(f"{rr.get('resolution')} | {rv} / {ru} | {rv*duration:.6f} USD" if rv is not None and ru in ('second','seconds') and isinstance(duration,(int,float)) else str(rr))
+        price.setPlainText('\n'.join(lines));tabs.addTab(price,'Pricing');row=QHBoxLayout();l.addLayout(row);b=QPushButton('Copy current tab');b.clicked.connect(lambda:QApplication.clipboard().setText(tabs.currentWidget().toPlainText()));row.addWidget(b)
+        b=QPushButton('Compare AUTO / ON / OFF quotes');b.setEnabled(bool(audio_fields(self.current) and self.quoted));b.setToolTip('Get a live quote first. No paid generation.');b.clicked.connect(lambda:(d.accept(),self.compare_audio()));row.addWidget(b);d.exec()
+    def compare_audio(self):
+        if not self.quoted or not self.current:return self.note('Get a live quote first.')
+        fields=audio_fields(self.current)
+        if not fields:return self.note('No documented audio toggle.')
+        payload=dict(self.quoted[0]);ep=self.endpoint();a=API(self.key);budget=self.budget_value()
+        def work(status):
+            rows=[]
+            for on in (None,True,False):
+                body={k:v for k,v in payload.items() if k not in fields}
+                if on is not None:body.update({k:on for k in fields})
+                try:rows.append((on,a.call('POST',ep,json={**body,'validate':True,'max_cost':budget})))
+                except Exception as exc:rows.append((on,{'error':str(exc)}))
+            return rows
+        def done(rows):
+            text='\n'.join(f"Sound {'AUTO' if on is None else 'ON' if on else 'OFF'}: "+(str(redact(q['error'])) if 'error' in q else f"${q.get('cost_usd')} (valid: {q.get('valid')}, within limit: {q.get('within_max_cost')})") for on,q in rows);self.note(text);QMessageBox.information(self,'Audio pricing — validation only',text)
+        self.task(work,done)
+    def values(self):
+        out={}
+        for k,w in self.fields.items():
+            v=w.currentData() if isinstance(w,QComboBox) else w.isChecked() if isinstance(w,QCheckBox) else w.value() if isinstance(w,(QSpinBox,QDoubleSpinBox)) else w.text()
+            if v!='':
+                if w.property('jsonParameter'):
+                    try:v=json.loads(v)
+                    except ValueError:pass # schema validation rejects malformed JSON before submission
+                out[k]=v
+        return out
+    def dragEnterEvent(self,e):
+        if e.mimeData().hasUrls():e.acceptProposedAction()
+    def dropEvent(self,e):
+        paths=[Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
+        if len(paths)==1:self.creation_actions(paths[0],ordinary_reference=True)
+        elif paths:self.add([str(p) for p in paths if p.suffix.lower()!='.json'])
+        e.acceptProposedAction()
+    def open_creation(self):
+        f,_=QFileDialog.getOpenFileName(self,'Open creation or project',str(self.output()),'Media or JSON (*.png *.jpg *.jpeg *.webp *.mp4 *.mov *.webm *.wav *.mp3 *.json);;All files (*)')
+        if f:self.creation_actions(Path(f))
+    def creation_actions(self,p,ordinary_reference=False,manifest=None):
+        if p.suffix.lower()=='.json':return self.restore_project(p)
+        if not p.is_file():return self.note('Media file missing: '+str(p))
+        manifest=manifest or find_manifest(p,self.output())
+        if ordinary_reference and not manifest:return self.add([str(p)])
+        dlg=QDialog(self);dlg.setWindowTitle('Open creation');layout=QVBoxLayout(dlg)
+        label=QLabel(p.name);label.setWordWrap(True);layout.addWidget(label)
+        layout.addWidget(QLabel('Associated generation found' if manifest else 'No unique associated generation JSON found'))
+        def action(fn):
+            dlg.accept();fn()
+        def save_asset():
+            try:
+                item=self.library.add(p,media_kind(p));self.note('Saved to library: '+item['name'])
+            except Exception as e:self.note(e)
+        for name,fn in [('Restore original generation',lambda:self.restore_project(manifest)),('Use as reference',lambda:self.add([str(p)])),('Preview media',lambda:self.show_media(p)),('Save to media library',save_asset)]:
+            b=QPushButton(name);layout.addWidget(b);b.setEnabled(bool(manifest) or name!='Restore original generation');b.clicked.connect(lambda checked=False,fn=fn:action(fn))
+        b=QPushButton('Cancel');layout.addWidget(b);b.clicked.connect(dlg.reject);dlg.exec()
+
+    def project_data(self):
+        return {'provider':self.provider,'format':'justjay-project-v1','creation_name':self.creation_name.text(),'model':self.current['id'] if self.current else None,'prompt':self.prompt.toPlainText(),'settings':self.values(),'budget':self.budget_value(),'references':[{'kind':k,'role':r,'path':str(p),'library_id':next((a['id'] for a in self.library.items if self.library.path(a)==p),None)} for k,r,p in self.refs]}
+    def save_project(self):
+        folder=ROOT/'Projects';folder.mkdir(exist_ok=True)
+        f,_=QFileDialog.getSaveFileName(self,'Save project',str(folder/'project.json'),'JSON (*.json)')
+        if f:
+            try:write_json(f,self.project_data());self.note('Saved project: '+f)
+            except Exception as e:self.note(e)
+    def load_project(self):
+        f,_=QFileDialog.getOpenFileName(self,'Load project or generation manifest',str(self.output()),'JSON (*.json)')
+        if f:self.restore_project(Path(f))
+    def restore_values(self,values):
+        skipped=[]
+        for k in audio_fields(self.current or {}):
+            if k not in values and k in self.fields:
+                w=self.fields[k];i=w.findData(None)
+                if i>=0:w.setCurrentIndex(i)
+        for k,v in values.items():
+            w=self.fields.get(k)
+            if isinstance(w,QComboBox):
+                i=w.findData(v)
+                if i>=0:w.setCurrentIndex(i)
+                else:skipped.append(k)
+            elif isinstance(w,QCheckBox) and isinstance(v,bool):w.setChecked(v)
+            elif isinstance(w,QSpinBox) and isinstance(v,int) and w.minimum()<=v<=w.maximum():w.setValue(v)
+            elif isinstance(w,QDoubleSpinBox) and isinstance(v,(int,float)):w.setValue(v)
+            elif isinstance(w,QLineEdit):w.setText(json.dumps(v) if w.property('jsonParameter') else str(v))
+            else:skipped.append(k)
+        if skipped:self.note('Settings unavailable or changed: '+', '.join(skipped))
+        self.invalidate()
+    def restore_project(self,path):
+        try:
+            raw=read_json(path);d=raw.get('project',raw)
+            if 'request' in raw and 'project' not in raw:
+                req=raw['request'];d={'model':req.get('model'),'prompt':req.get('prompt',''),'budget':req.get('max_cost'),'settings':{k:v for k,v in req.items() if k in ('duration_seconds','duration','resolution','aspect_ratio','audio','generate_audio','size','seed','negative_prompt','n')},'references':raw.get('references',[])}
+            if not isinstance(d.get('prompt'),str):raise ValueError('Not a recognized project or manifest')
+            refs=[];missing=[]
+            for entry in d.get('references',[]):
+                e={'path':entry} if isinstance(entry,str) else entry
+                p=self.library.resolve(e)
+                k=e.get('kind') or media_kind(p)
+                if not p.is_file():
+                    missing.append(str(p))
+                refs.append((k,e.get('role','Reference'),p))
+            if QMessageBox.question(self,'Restore project','Replace current prompt, references and settings? No generation will be submitted.')!=QMessageBox.Yes:return
+            archived=[]
+            for k,r,p in refs:
+                if p.is_file():
+                    try:p=self.library.path(self.library.add(p,k))
+                    except Exception as exc:self.note('Archive warning: '+str(exc))
+                archived.append((k,r,p))
+            refs=archived
+            self.creation_name.setText(d.get('creation_name',raw.get('creation_name','')));self.refs=refs;self.render_refs();self.prompt.setPlainText(d['prompt']);self.invalidate()
+            mid=d.get('model');self.pending_restore=None
+            provider='kinovi' if d.get('provider')=='kinovi' else 'vivix' if d.get('provider')=='vivix' or mid in VIVIX_MODELS else 'mart'
+            if provider!=self.provider:self.provider_select.setCurrentIndex({'mart':0,'vivix':1,'kinovi':2}[provider])
+            if provider=='kinovi':
+                self.pending_restore=d;self.kind.setCurrentIndex(0);self.sort.setCurrentIndex(0);self.search.clear();self.show_hidden.setChecked(True);self.kinovi_filter()
+                if self.current and self.current['id']==mid and self.schema:self.restore_values(d.get('settings',{}));self.pending_restore=None
+                return
+            if provider=='vivix':
+                if mid in VIVIX_MODELS:self.model.setCurrentIndex(list(VIVIX_MODELS).index(mid));self.restore_values(d.get('settings',{}))
+                return
+            if mid and any(m['id']==mid for m in self.models):
+                self.pending_restore=d
+                for w in (self.kind,self.mode,self.sort,self.search,self.audio_filter):w.blockSignals(True)
+                self.audio_filter.setCurrentIndex(0);self.kind.setCurrentIndex(0);self.mode.setCurrentIndex(0);self.sort.setCurrentIndex(0);self.search.clear()
+                for w in (self.kind,self.mode,self.sort,self.search,self.audio_filter):w.blockSignals(False)
+                if mid in self.hidden_ids():self.show_hidden.setChecked(True)
+                self.filter_models();i=next((i for i in range(self.model.count()) if self.model.itemData(i)['id']==mid),-1)
+                if i>=0:
+                    if self.model.currentIndex()==i:self.detail()
+                    else:self.model.setCurrentIndex(i)
+            else:
+                self.note('Saved model unavailable; select a compatible model manually.')
+                self.model.setCurrentIndex(-1);self.current=None;self.schema={};self.invalidate()
+            if missing:self.note('Missing references preserved. Select a red row and click Relink: '+', '.join(missing))
+            self.note('Project restored. Validate current pricing before generating. Existing spending limit retained.')
+            if 'project' not in raw and 'request' in raw:self.note('Legacy manifest: reference roles may not have been saved; review them.')
+        except Exception as e:QMessageBox.warning(self,'Cannot restore',str(e))
+    def add_from_library(self):
+        self.library_dialog()
+    def library_dialog(self, replacement_index=None):
+        # Qt clicked(bool) must never be treated as a reference index.
+        if isinstance(replacement_index, bool):replacement_index=None
+        replacing=replacement_index is not None
+        required_kind=self.refs[replacement_index][0] if replacing else None
+        d=QDialog(self);d.setWindowTitle('JUSTJAY / RELINK '+required_kind if replacing else 'JUSTJAY / MEDIA LIBRARY');d.resize(900,600);l=QVBoxLayout(d)
+        search=QLineEdit();search.setPlaceholderText('Search name, description or category');l.addWidget(search)
+        defaults=['Uncategorized','Characters','Locations','Vehicles','Props','Voices','Generated Media','Other']
+        def categories():return sorted(set(defaults+self.cfg.get('asset_categories',[])+[a.get('category','Uncategorized') for a in self.library.items]),key=str.casefold)
+        l.addWidget(QLabel('References are archived automatically. Organize them without changing saved links.'))
+        body=QHBoxLayout();l.addLayout(body,1)
+        side=QVBoxLayout();body.addLayout(side);side.addWidget(QLabel('CATEGORIES'))
+        filters=QListWidget();filters.setMinimumWidth(165);filters.setMaximumWidth(225);side.addWidget(filters,1)
+        manage=QPushButton('New category');side.addWidget(manage)
+        rename=QPushButton('Rename category');side.addWidget(rename)
+        delete=QPushButton('Remove category');side.addWidget(delete)
+        right=QVBoxLayout();body.addLayout(right,1)
+        kinds=QComboBox();kinds.addItems(['All media','Image','Video','Audio']);right.addWidget(kinds)
+        grid=QListWidget();grid.setViewMode(QListView.IconMode);grid.setResizeMode(QListView.Adjust);grid.setIconSize(QSize(180,140));grid.setSelectionMode(QAbstractItemView.SingleSelection if replacing else QAbstractItemView.ExtendedSelection);right.addWidget(grid,1)
+        def current_filter():return filters.currentItem().data(Qt.UserRole) if filters.currentItem() else ('all','')
+        def rebuild_categories():
+            old=current_filter();filters.blockSignals(True);filters.clear()
+            visible=[a for a in self.library.items if not a.get('hidden') and not a.get('trashed')]
+            rows=[('all','All',len(visible)),('recent','Recently Added',None),('favorite','Favorites',sum(bool(a.get('favorite')) for a in visible)),('hidden','Hidden resources',sum(bool(a.get('hidden')) and not a.get('trashed') for a in self.library.items)),('trash','Trash',sum(bool(a.get('trashed')) for a in self.library.items))]+[('category',c,sum(a.get('category')==c for a in visible)) for c in categories()]
+            for mode,c,n in rows:
+                item=QListWidgetItem(c if n is None else f'{c} ({n})');item.setData(Qt.UserRole,(mode,c));filters.addItem(item)
+                if (mode,c)==old:item.setSelected(True);filters.setCurrentItem(item)
+            if not filters.currentItem():filters.setCurrentRow(0)
+            filters.blockSignals(False)
+        def remember_category(c):
+            if c not in categories():self.cfg.setdefault('asset_categories',[]).append(c);save(self.cfg)
+        def category_action(action):
+            mode,old=current_filter()
+            if action!='new' and (mode!='category' or old=='Uncategorized'):return
+            if action=='remove':
+                if QMessageBox.question(d,'Remove category',f'Move assets in {old} to Uncategorized? No files will be deleted.')!=QMessageBox.Yes:return
+                new='Uncategorized'
+            else:
+                new,ok=QInputDialog.getText(d,'Category','Category name',text=old if action=='rename' else '')
+                new=new.strip()
+                if not ok or not new:return
+                remember_category(new)
+            if action!='new' and old!=new:
+                for a in self.library.items:
+                    if a.get('category')==old:a['category']=new
+                if old in defaults:defaults.remove(old)
+                self.cfg['asset_categories']=[c for c in self.cfg.get('asset_categories',[]) if c!=old]
+                self.cfg.setdefault('removed_asset_categories',[]).append(old);self.library.save();save(self.cfg)
+            refresh()
+        defaults[:]=[c for c in defaults if c not in self.cfg.get('removed_asset_categories',[])]
+        manage.clicked.connect(lambda:category_action('new'));rename.clicked.connect(lambda:category_action('rename'));delete.clicked.connect(lambda:category_action('remove'))
+        rebuild_categories()
+        thumbs=VideoThumbnails(self.library.root/'Thumbnails',d)
+        grid.setWordWrap(True);grid.setUniformItemSizes(True);grid.setSpacing(6)
+        def video_icon(item,p):
+            cached=thumbs.cached(p)
+            if not cached:
+                item.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay));thumbs.request(p);return
+            path,ms=cached; pix=QPixmap(str(path)).scaled(grid.iconSize(),Qt.KeepAspectRatio,Qt.SmoothTransformation)
+            if pix.isNull():return
+            painter=QPainter(pix);painter.fillRect(0,max(0,pix.height()-24),pix.width(),24,QColor(0,0,0,190));painter.setPen(QColor('white'));painter.drawText(5,pix.height()-7,f'▶  {ms//60000}:{ms//1000%60:02d}');painter.end();item.setIcon(QIcon(pix))
+        def thumb_ready(path):
+            for i in range(grid.count()):
+                item=grid.item(i);a=next((a for a in self.library.items if a['id']==item.data(Qt.UserRole)),None)
+                if a and str(self.library.path(a))==path:video_icon(item,Path(path))
+        thumbs.ready.connect(thumb_ready)
+        def refresh():
+            rebuild_categories();grid.clear();q=search.text().lower();mode,cat=current_filter()
+            for a in sorted(self.library.items,key=lambda a:a.get('created',''),reverse=True):
+                if bool(a.get('trashed'))!=(mode=='trash'):continue
+                if mode!='trash' and bool(a.get('hidden'))!=(mode=='hidden'):continue
+                if replacing and a.get('trashed'):continue
+                if replacing and (a['kind']!=required_kind or not self.library.path(a).is_file()):continue
+                if kinds.currentIndex() and a['kind']!=kinds.currentText():continue
+                if mode=='recent':
+                    try:
+                        if time.time()-__import__('datetime').datetime.fromisoformat(a['created']).timestamp()>7*86400:continue
+                    except (ValueError,KeyError):continue
+                if mode=='favorite' and not a['favorite']:continue
+                if mode=='category' and cat!=a['category']:continue
+                if q not in (a['name']+' '+a['description']+' '+a['category']).lower():continue
+                item=QListWidgetItem(('★ ' if a['favorite'] else '')+(a['name'] if len(a['name'])<=30 else a['name'][:27]+'…')+'\n'+a['kind']);item.setData(Qt.UserRole,a['id']);item.setToolTip(a['name']+'\n'+(a['description'] or a['original']));p=self.library.path(a)
+                if a['kind']=='Image':
+                    reader=QImageReader(str(p));size=reader.size()
+                    if size.isValid():size.scale(grid.iconSize(),Qt.KeepAspectRatio);reader.setScaledSize(size)
+                    img=reader.read();item.setIcon(QIcon(QPixmap.fromImage(img)))
+                elif a['kind']=='Video':video_icon(item,p)
+                else:item.setIcon(self.style().standardIcon(QStyle.SP_FileIcon))
+                grid.addItem(item)
+            storage_update()
+        def selected():return [a for a in self.library.items if a['id'] in {i.data(Qt.UserRole) for i in grid.selectedItems()}]
+        def use():
+            items=selected()
+            if any(a.get('trashed') for a in items):return QMessageBox.information(d,'Trash','Restore assets before using them as references.')
+            if replacing:
+                if len(items)==1 and self.replace_reference(replacement_index,self.library.path(items[0])):d.accept()
+            elif items:self.add([str(self.library.path(a)) for a in items]);d.accept()
+        def edit():
+            items=selected()
+            if len(items)!=1:return
+            a=items[0];ed=QDialog(d);ed.setWindowTitle('JUSTJAY / EDIT ASSET');ed.resize(510,500);layout=QVBoxLayout(ed)
+            preview_label=QLabel();preview_label.setAlignment(Qt.AlignCenter)
+            icon=grid.currentItem().icon() if grid.currentItem() else QIcon();preview_label.setPixmap(icon.pixmap(240,160));layout.addWidget(preview_label)
+            form=QFormLayout();layout.addLayout(form)
+            name=QLineEdit(a['name']);form.addRow('Asset name',name)
+            category=QComboBox();category.setEditable(True);category.addItems(categories());category.setCurrentText(a['category']);form.addRow('Category (or type new)',category)
+            desc=QPlainTextEdit(a['description']);form.addRow('Description',desc)
+            fav=QCheckBox('Favorite asset');fav.setChecked(a['favorite']);form.addRow('',fav)
+            layout.addWidget(QLabel(a['kind']+' • Original file preserved'))
+            buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel);layout.addWidget(buttons)
+            def accept():
+                if not name.text().strip():QMessageBox.warning(ed,'Asset name','Enter a name.');return
+                ed.accept()
+            buttons.accepted.connect(accept);buttons.rejected.connect(ed.reject)
+            if ed.exec()==QDialog.Accepted:
+                c=category.currentText().strip() or 'Uncategorized';remember_category(c);a.update(name=name.text().strip(),category=c,description=desc.toPlainText(),favorite=fav.isChecked());self.library.save();refresh();self.render_refs()
+        def bulk_category():
+            items=selected()
+            if not items:return
+            c,ok=QInputDialog.getItem(d,'Categorize assets',f'Category for {len(items)} selected assets',categories(),editable=True)
+            if ok:
+                c=c.strip() or 'Uncategorized';remember_category(c)
+                for a in items:a['category']=c
+                self.library.save();refresh();self.render_refs()
+        def favorite():
+            for a in selected():a['favorite']=not a['favorite']
+            self.library.save();refresh()
+        def import_files():
+            for f in QFileDialog.getOpenFileNames(d,'Import media')[0]:
+                try:self.library.add(Path(f),media_kind(Path(f)))
+                except Exception as e:QMessageBox.warning(d,'Import failed',str(e))
+            refresh()
+        def preview():
+            items=selected()
+            if len(items)==1:self.show_media(self.library.path(items[0]))
+            if not replacing and len(items)==1:d.accept()
+        def download_selected():
+            self.export_media([(self.library.path(a),a['name']) for a in selected()],d)
+        def regenerate():
+            for a in selected():
+                if a['kind']=='Video':thumbs.request(self.library.path(a),force=True)
+        def context_menu(pos):
+            item=grid.itemAt(pos)
+            if not item:return
+            if not item.isSelected():grid.clearSelection();item.setSelected(True)
+            menu=QMenu(d);menu.addAction('Edit details',edit);menu.addAction('Categorize selected',bulk_category);menu.addAction('Toggle favorite',favorite);menu.addAction('Preview',preview);menu.addAction('Download / Save As',download_selected);menu.addAction('Regenerate thumbnail',regenerate);menu.addSeparator();menu.addAction('Restore from Trash',restore_trash) if current_filter()[0]=='trash' else menu.addAction('Delete — move to Trash',trash_selected);menu.exec(grid.viewport().mapToGlobal(pos))
+        grid.setContextMenuPolicy(Qt.CustomContextMenu);grid.customContextMenuRequested.connect(context_menu)
+        def remove_assets():
+            items=selected()
+            if not items:return
+            # Hide from library without deleting bytes needed by saved projects.
+            if QMessageBox.question(d,'Archive resources','Hide selected resources from the library? Files and JSON links will remain intact.')!=QMessageBox.Yes:return
+            for a in items:a['hidden']=True
+            self.library.save();refresh()
+        def unhide():
+            for a in selected():a['hidden']=False
+            self.library.save();refresh()
+        def dependency_info(items):
+            ids={a['id'] for a in items};paths={os.path.normcase(str(self.library.path(a).resolve())) for a in items}
+            def matches(v):
+                if isinstance(v,dict):
+                    if v.get('library_id') in ids:return True
+                    return any(matches(x) for x in v.values())
+                if isinstance(v,list):return any(matches(x) for x in v)
+                if isinstance(v,str):return os.path.normcase(v) in paths or v in ids
+                return False
+            hits=[];unreadable=0
+            for p in set((ROOT/'Projects').rglob('*.json')) | set(self.output().rglob('*.json')):
+                try:
+                    if matches(read_json(p)):hits.append(p.name)
+                except Exception:unreadable+=1
+            active=any(os.path.normcase(str(p.resolve())) in paths for _,_,p in self.refs)
+            text=f'\n\nSaved JSON references found: {len(hits)}.'
+            if hits:text+='\n'+', '.join(hits[:5])+(' …' if len(hits)>5 else '')
+            if active:text+='\nCurrently loaded as a reference.'
+            if unreadable:text+=f'\n{unreadable} JSON files could not be checked.'
+            return active,text+'\nJSON files outside the project/output folders are not checked.'
+        def trash_selected():
+            items=[a for a in selected() if not a.get('trashed')]
+            if not items:return
+            _,info=dependency_info(items)
+            if QMessageBox.question(d,'Move to Trash',f'Move {len(items)} asset(s) to Trash? Archived files and saved links remain intact.'+info,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+            try:self.library.set_trashed(items,True);refresh()
+            except Exception as e:QMessageBox.warning(d,'Trash failed',str(e))
+        def restore_trash():
+            items=[a for a in selected() if a.get('trashed')]
+            if not items:return
+            try:self.library.set_trashed(items,False);refresh()
+            except Exception as e:QMessageBox.warning(d,'Restore failed',str(e))
+        def empty_trash():
+            items=[a for a in self.library.items if a.get('trashed')]
+            if not items:return QMessageBox.information(d,'Trash','Trash is empty.')
+            active,info=dependency_info(items)
+            if active or self.active_job:return QMessageBox.warning(d,'Media in use','Remove affected active references and finish any running generation before emptying Trash.')
+            if QMessageBox.question(d,'Permanently delete media',f'Permanently delete {len(items)} archived asset(s), reclaiming {self.library.size(items)/1048576:.2f} MiB? This cannot be undone. Original external files and generated outputs are not deleted. Saved projects may require relinking.'+info,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+            errors=[]
+            for a in items:
+                try:
+                    path=self.library.path(a)
+                    key=thumbs.key(path) if path.is_file() and a['kind']=='Video' else None
+                    self.library.purge(a)
+                    if key:
+                        for ext in ('.jpg','.json'):(thumbs.root/(key+ext)).unlink(missing_ok=True)
+                except Exception as e:errors.append(a['name']+': '+str(e))
+            refresh();self.render_refs();self.invalidate()
+            if errors:QMessageBox.warning(d,'Cleanup incomplete','\n'.join(errors))
+        cleanup=QHBoxLayout();l.addLayout(cleanup)
+        download=QPushButton('Download selected');download.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton));download.clicked.connect(download_selected);cleanup.addWidget(download);download.setEnabled(False)
+        grid.itemSelectionChanged.connect(lambda:download.setEnabled(bool(selected())))
+        for label,fn in [('Delete selected',trash_selected),('Restore from Trash',restore_trash),('Empty Trash',empty_trash)]:
+            b=QPushButton(label);b.clicked.connect(fn);cleanup.addWidget(b)
+        storage=QLabel();l.addWidget(storage)
+        def storage_update():
+            total=self.library.size(self.library.items);trash=self.library.size([a for a in self.library.items if a.get('trashed')]);chosen=self.library.size(selected())
+            storage.setText(f'Library media: {total/1048576:.2f} MiB  |  Trash: {trash/1048576:.2f} MiB  |  Selected: {chosen/1048576:.2f} MiB')
+        grid.itemSelectionChanged.connect(storage_update)
+        shortcut=QShortcut(QKeySequence('Delete'),grid);shortcut.setContext(Qt.WidgetWithChildrenShortcut);shortcut.activated.connect(trash_selected)
+        view=QComboBox();view.addItems(['Grid','List']);l.addWidget(view);view.currentIndexChanged.connect(lambda i:(grid.setViewMode(QListView.ListMode if i else QListView.IconMode),resize_icons(sizes.currentIndex())))
+        sizes=QComboBox();sizes.addItems(['Large thumbnails','Small thumbnails','Extra large thumbnails']);l.addWidget(sizes)
+        def resize_icons(i):
+            from PySide6.QtCore import QSize
+            grid.setIconSize(QSize(*[(180,140),(100,80),(260,200)][i]));grid.setGridSize(QSize(grid.iconSize().width()+24,grid.iconSize().height()+70) if grid.viewMode()==QListView.IconMode else QSize());refresh()
+        sizes.currentIndexChanged.connect(resize_icons)
+        row=QHBoxLayout();l.addLayout(row)
+        for label,fn in [('Import',import_files),('Edit details',edit),('Categorize',bulk_category),('Toggle favorite',favorite),('Preview',preview),('Hide',remove_assets),('Unhide',unhide),('Use as replacement' if replacing else 'Add to references',use),('Close',d.reject)]:
+            b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b)
+        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing else preview());view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))));resize_icons(sizes.currentIndex());d.exec();self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex());save(self.cfg);thumbs.close()
+    def history_dialog(self):
+        d=QDialog(self);d.setWindowTitle('JUSTJAY / GENERATION HISTORY');d.resize(950,650);l=QVBoxLayout(d);search=QLineEdit();search.setPlaceholderText('Search creation name, model or prompt');l.addWidget(search)
+        table=QTableWidget(0,6);table.setHorizontalHeaderLabels(['Date','Model','Status','Cost (USD / credits)','Prompt','Output']);table.setSelectionBehavior(QAbstractItemView.SelectRows);table.setSelectionMode(QAbstractItemView.SingleSelection);table.setEditTriggers(QAbstractItemView.NoEditTriggers);table.horizontalHeader().setStretchLastSection(True);l.addWidget(table,1)
+        summary=QLabel();l.addWidget(summary);records=[]
+        for p in sorted(self.output().rglob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True):
+            try:
+                r=read_json(p)
+                if 'request' in r:records.append((p,r))
+            except Exception:continue
+        def refresh():
+            table.setRowCount(0);total=0;known=0;estimated=0
+            for p,r in records:
+                req=r['request'];resp=r.get('response',{});prompt=str(req.get('prompt',''));model=str(req.get('model',''));cost=resp.get('usage',{}).get('cost_usd');status='Completed' if r.get('outputs') else resp.get('status','Failed' if r.get('submission_error') else 'Unknown')
+                if search.text().lower() not in (str(r.get('creation_name',''))+' '+model+' '+prompt).lower():continue
+                if isinstance(cost,(int,float)):total+=cost;known+=1
+                est=r.get('pricing_estimate',{}).get('estimated_usd')
+                if r.get('provider')=='vivix' and isinstance(est,(int,float)):
+                    if r.get('outputs'):estimated+=est
+                    if cost is None:cost=f'~{est:.4f} (est.)'
+                if r.get('provider')=='vivix':prompt=str((req.get('jobs') or [{}])[0].get('prompt',''))
+                if r.get('provider')=='kinovi':cost=str(resp.get('creditsUsed','Unknown'))+' credits'
+                i=table.rowCount();table.insertRow(i)
+                for j,v in enumerate([time.strftime('%Y-%m-%d %H:%M',time.localtime(r.get('started_at',p.stat().st_mtime))),str(r.get('creation_name') or model)+' / '+model,status,str(cost) if cost is not None else 'Unknown',prompt[:180],', '.join(f.name for f in output_paths(p,r))]):
+                    item=QTableWidgetItem(str(v));item.setData(Qt.UserRole,str(p));table.setItem(i,j,item)
+            summary.setText(f'{table.rowCount()} matching jobs • Recorded charges: ${total:.4f} ({known} known costs) • Completed Vivix estimates: ${estimated:.4f}')
+        def chosen():
+            i=table.currentRow();return Path(table.item(i,0).data(Qt.UserRole)) if i>=0 else None
+        def restore():
+            p=chosen()
+            if p:d.accept();self.restore_project(p)
+        def preview():
+            p=chosen()
+            if p:
+                files=output_paths(p,read_json(p))
+                if files and Path(files[0]).is_file():d.accept();self.show_media(files[0])
+                else:QMessageBox.information(d,'Output','No local output available.')
+        def actions():
+            p=chosen()
+            if not p:return
+            files=output_paths(p,read_json(p))
+            if not files:return QMessageBox.information(d,'Output','No local output available.')
+            f=files[0]
+            if len(files)>1:
+                names=[str(x) for x in files];name,ok=QInputDialog.getItem(d,'Choose output','File',names,editable=False)
+                if not ok:return
+                f=Path(name)
+            d.accept();self.creation_actions(f,manifest=p)
+        def download_history():
+            p=chosen()
+            if p:self.export_media([(f,None) for f in output_paths(p,read_json(p))],d,manifest=p)
+        def history_menu(pos):
+            item=table.itemAt(pos)
+            if item is None:return
+            table.selectRow(item.row());menu=QMenu(d);menu.addAction('Download / Save As',download_history);menu.exec(table.viewport().mapToGlobal(pos))
+        table.setContextMenuPolicy(Qt.CustomContextMenu);table.customContextMenuRequested.connect(history_menu)
+        def rename_or_copy(rename):
+            p=chosen()
+            if not p:return
+            name,ok=QInputDialog.getText(d,'Rename creation' if rename else 'Save creation as','Creation name')
+            if not ok or not name.strip():return
+            folder=p.parent if rename else QFileDialog.getExistingDirectory(d,'Save creation in',str(p.parent))
+            if not folder:return
+            try:
+                self.player.stop();self.player.setSource(QUrl());target=copy_creation(p,folder,name,rename);self.note('Saved '+str(target));d.accept()
+            except Exception as e:QMessageBox.warning(d,'Cannot save',str(e))
+        row=QHBoxLayout();l.addLayout(row)
+        for label,fn in [('Download',download_history),('Rename',lambda:rename_or_copy(True)),('Save As',lambda:rename_or_copy(False)),('Restore settings',restore),('Preview output',preview),('Output actions',actions),('Close',d.reject)]:
+            b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b)
+        search.textChanged.connect(refresh);table.cellDoubleClicked.connect(lambda *_:restore());refresh();d.exec()
+    def optimization_changed(self,enabled):
+        self.cfg["optimize_images"]=enabled;save(self.cfg);self.invalidate()
+    def add_files(self):self.add(QFileDialog.getOpenFileNames(self,'Reference files')[0])
+    def add(self,paths):
+        for f in paths:
+            try:
+                p=Path(f);k=media_kind(p);limit=float('inf') if self.provider=='kinovi' else 10 if k=='Image' else 50
+                if p.stat().st_size>limit*1000000 and (k!="Image" or not self.optimize_images.isChecked()):raise ValueError(f'{p.name}: exceeds {limit} MB upload limit')
+                item=self.library.add(p,k);self.refs.append((k,'Reference',self.library.path(item)));self.note('Reference archived: '+item['name']);
+                if k=="Image" and p.stat().st_size>10000000:self.note("Oversized image archived; upload copy will be optimized during validation.")
+            except Exception as e:self.note(e)
+        self.render_refs();self.invalidate()
+    def render_refs(self):
+        self.list.clear();counts={};entries=[]
+        for k,role,p in self.refs:
+            counts[k]=counts.get(k,0)+1;tag=f'@{k}{counts[k]}';self.list.addItem(f'{tag}  |  {role}  |  {next((a["name"] for a in self.library.items if self.library.path(a)==p),p.name)}');
+            if p.is_file():
+                entries.append((tag,role,p))
+                if getattr(getattr(self,'shell',None),'modern',False):
+                    item=self.list.item(self.list.count()-1)
+                    if k=='Image':
+                        reader=QImageReader(str(p));size=reader.size()
+                        if size.isValid():reader.setScaledSize(size.scaled(QSize(136,84),Qt.KeepAspectRatio))
+                        img=reader.read()
+                        if not img.isNull():item.setIcon(QIcon(QPixmap.fromImage(img)))
+                    else:item.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay if k=='Video' else QStyle.SP_MediaVolume))
+                    item.setToolTip(item.text()+'\n'+str(p));item.setText(tag+' · '+role)
+            else:
+                item=self.list.item(self.list.count()-1);item.setText(item.text()+'  |  MISSING');item.setForeground(QColor('#ff7777'));item.setToolTip(str(p))
+        self.prompt.set_references(entries)
+        if getattr(getattr(self,"shell",None),"modern",False):
+            self.list.setFixedHeight(76 if self.refs else 0)
+            self.list.setVisible(bool(self.refs))
+        else:
+            self.list.show()
+    def relink(self):
+        i=self.list.currentRow()
+        if i<0:return
+        k,r,old=self.refs[i]
+        choice,ok=QInputDialog.getItem(self,'Replace reference','Choose replacement source',['Media Library','Browse local files'],editable=False)
+        if not ok:return
+        if choice=='Media Library':self.library_dialog(replacement_index=i);return
+        f,_=QFileDialog.getOpenFileName(self,'Relink '+old.name)
+        if f:self.replace_reference(i,Path(f))
+    def replace_reference(self,i,p):
+        k,r,old=self.refs[i]
+        try:
+            p=Path(p)
+            if media_kind(p)!=k:raise ValueError('Replacement must be '+k)
+            limit=10 if k=='Image' else 50
+            if p.stat().st_size>limit*1000000 and (k!="Image" or not self.optimize_images.isChecked()):raise ValueError(f'{p.name}: exceeds {limit} MB upload limit')
+            item=self.library.add(p,k);self.refs[i]=(k,r,self.library.path(item));self.render_refs();self.list.setCurrentRow(i);self.invalidate();return True
+        except Exception as e:QMessageBox.warning(self,'Cannot relink',str(e));return False
+    def remove(self):
+        rows=sorted({index.row() for index in self.list.selectedIndexes()},reverse=True)
+        if not rows:return
+        for i in rows:
+            if 0<=i<len(self.refs):self.refs.pop(i)
+        self.render_refs();self.invalidate()
+    def role(self):
+        i=self.list.currentRow()
+        if i<0:return
+        k,_,p=self.refs[i];v,ok=QInputDialog.getItem(self,'Reference role','Role',['Reference','First frame','Last frame'] if k=='Image' else ['Reference'],editable=False)
+        if ok:self.refs[i]=(k,v,p);self.render_refs();self.invalidate()
+    def tag(self):
+        i=self.list.currentItem()
+        if i:self.prompt.insert_reference(i.text().split(' ')[0])
+    def preview_ref(self):
+        i=self.list.currentRow()
+        if i>=0:
+            if self.refs[i][2].is_file():self.show_media(self.refs[i][2])
+            else:self.note("Missing reference: use Relink.")
+    def continue_video(self):
+        source=getattr(self,'last',None)
+        if not source or not Path(source).is_file() or media_kind(Path(source))!='Video':
+            f,_=QFileDialog.getOpenFileName(self,'Select previous video','','Videos (*.mp4 *.mov *.webm)')
+            if not f:return
+            source=Path(f)
+        try:duration,_,_=probe(source)
+        except Exception as e:return QMessageBox.warning(self,'Continue Video',str(e))
+        d=QDialog(self);d.setWindowTitle('Continue Video');layout=QVBoxLayout(d)
+        layout.addWidget(QLabel(f'{Path(source).name} · {duration:.2f}s'))
+        method=QComboBox();method.addItem('Economy — final frame','frame');method.addItem('Premium — video tail','video');method.setCurrentIndex(1);layout.addWidget(method)
+        tail=QSpinBox();tail.setRange(1,max(1,min(15,int(duration))));tail.setValue(3);tail.setSuffix(' seconds from end');layout.addWidget(tail)
+        retain=QCheckBox('Retain existing identity image references');retain.setChecked(True);layout.addWidget(retain)
+        instructions=QCheckBox('Replace prompt with editable continuity instructions');instructions.setChecked(True);layout.addWidget(instructions)
+        note=QLabel();note.setWordWrap(True);layout.addWidget(note)
+        def refresh(*_):
+            premium=method.currentData()=='video';tail.setEnabled(premium);retain.setEnabled(premium)
+            msg='Replaces current video/audio references; keeps selected identity images.' if premium else 'Replaces all references with the final frame as First frame. Vivix keyframe fees are not documented.'
+            if self.provider=='vivix' and premium:
+                try:
+                    v=self.values();e=vivix_estimate(self.current['id'],v['resolution'],v['duration'],sum(k=='Image' and r=='Reference' for k,r,p in self.refs) if retain.isChecked() else 0,self.cfg.get('vivix_pricing',VIVIX_PRICING),min(duration,tail.value()));msg+='\n'+vivix_cost_label(e)
+                except Exception:pass
+            note.setText(msg)
+        method.currentIndexChanged.connect(refresh);tail.valueChanged.connect(refresh);retain.toggled.connect(refresh);refresh()
+        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.button(QDialogButtonBox.Ok).setText('Prepare Continuation');buttons.accepted.connect(d.accept);buttons.rejected.connect(d.reject);layout.addWidget(buttons)
+        if not d.exec():return
+        mode=method.currentData();seconds=tail.value();keep=retain.isChecked();insert=instructions.isChecked();old=list(self.refs);oldprompt=self.prompt.toPlainText();provider=self.provider
+        def work(status):
+            status('Extracting local continuation reference');return extract(source,ROOT/'ContinuationCache',mode,seconds)
+        def done(path):
+            if self.provider!=provider or self.refs!=old or self.prompt.toPlainText()!=oldprompt:
+                self.note('Continuation extracted to '+str(path)+'; workspace changed, add it manually.');return
+            kind='Image' if mode=='frame' else 'Video';role='First frame' if mode=='frame' else 'Reference'
+            item=self.library.add(path,kind);p=self.library.path(item)
+            self.refs=([r for r in old if r[0]=='Image' and r[1]=='Reference'] if mode=='video' and keep else [])+[(kind,role,p)]
+            self.render_refs()
+            if insert:
+                tag='@Image1' if mode=='frame' else '@Video1'
+                prefix='Continue immediately from '+tag+'. Preserve established identities, wardrobe, environment, lighting, camera geography and ongoing action. Do not replay the preceding footage. Only change details explicitly requested below.'
+                if mode=='video' and keep:prefix+=' Any supplied identity images reinforce identity only; the video establishes the current scene.'
+                self.prompt.setPlainText(prefix+'\n\nNEW SCENE ACTION:\n')
+            self.invalidate();self.note('Continuation ready. Enter new scene action and confirm generation. Original video unchanged.')
+        self.task(work,done)
+    def play(self):
+        if self.player.playbackState()==QMediaPlayer.PlayingState:self.player.pause()
+        else:self.player.play()
+    def media_position(self,pos):
+        if not self.seek.isSliderDown():self.seek.setValue(pos)
+        def fmt(ms):return f'{ms//60000}:{ms//1000%60:02d}'
+        self.clock.setText(fmt(pos)+' / '+fmt(self.player.duration()))
+    def eventFilter(self,obj,event):
+        if obj is self.picture and event.type()==QEvent.Resize:self.fit_picture()
+        if obj in (self.picture,self.video) and event.type()==QEvent.MouseButtonDblClick:self.fullscreen();return True
+        return super().eventFilter(obj,event)
+    def fit_picture(self):
+        if not self.original.isNull():self.picture.setPixmap(self.original.scaled(self.picture.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation))
+    def fullscreen(self):
+        if not hasattr(self,'last') or not self.last.is_file():return
+        dialog=FullscreenPlayer(self)
+        dialog.showFullScreen()
+        try:
+            dialog.exec()
+        finally:
+            dialog.cleanup()
+            dialog.deleteLater()
+    def inspect_tracks(self):
+        if not self.player.videoTracks() or self.player.mediaStatus() in (QMediaPlayer.MediaStatus.NoMedia,QMediaPlayer.MediaStatus.LoadingMedia):return
+        source=self.player.source().toString();audio=len(self.player.audioTracks())
+        if self.inspected_source==(source,audio):return
+        self.inspected_source=(source,audio)
+        md=self.player.videoTracks()[0];parts=[]
+        for key in ('Resolution','VideoFrameRate','VideoCodec','VideoBitRate'):
+            try:
+                val=md.stringValue(getattr(QMediaMetaData.Key,key))
+                if val:parts.append(key+': '+val)
+            except (AttributeError,TypeError):pass
+        if audio:
+            try:parts.append('Audio codec: '+self.player.audioTracks()[0].stringValue(QMediaMetaData.Key.AudioCodec))
+            except (AttributeError,TypeError):pass
+        self.note(f'Media inspection: {len(self.player.videoTracks())} video track(s), {audio} audio track(s); '+', '.join(parts))
+        if not audio:self.note('WARNING: audio was requested but no audio track detected.' if self.expected_audio else 'No audio track detected in this video.')
+    def show_media(self,p,expected_audio=False):
+        active=getattr(self,"fullscreen_dialog",None)
+        if active is not None:active.reject();active.cleanup()
+        self.expected_audio=expected_audio;self.inspected_source=None
+        self.last=Path(p).resolve();self.player.stop();self.player.setSource(QUrl());self.filename.setText(self.last.name)
+        self.preview_buttons['Download / Save As'].setEnabled(self.last.is_file());self.preview_buttons['Open output'].setEnabled(True);self.preview_buttons['Full screen'].setEnabled(True);self.preview_buttons['Play / pause'].setEnabled(media_kind(self.last)!='Image')
+        if media_kind(self.last)=='Image':
+            self.stack.setCurrentWidget(self.picture);self.original=QPixmap(str(self.last));self.picture.clear()
+            if self.original.isNull():self.picture.setText('Image could not be decoded');self.note('Image preview failed')
+            else:self.fit_picture()
+        else:
+            self.original=QPixmap();self.stack.setCurrentWidget(self.video);self.player.setSource(QUrl.fromLocalFile(str(self.last)));self.player.play()
+    def download_preview(self):
+        if hasattr(self,'last'):self.export_media([(self.last,None)],self)
+    def export_media(self,entries,parent,manifest=None):
+        entries=list(entries)
+        if not entries:return QMessageBox.information(parent,'Download','Select media first.')
+        start=self.cfg.get('export_folder') or str(Path.home()/'Downloads')
+        if not Path(start).is_dir():start=str(Path.home())
+        if len(entries)==1:
+            source,name=entries[0];source=Path(source)
+            dest,_=QFileDialog.getSaveFileName(parent,'Download / Save As',str(Path(start)/export_name(source,name)), 'All files (*)',options=QFileDialog.DontConfirmOverwrite)
+            if not dest:return
+            target=Path(dest)
+            if target.suffix.lower()!=source.suffix.lower():target=target.with_name(target.name+source.suffix)
+            folder=target.parent; pairs=[(source,target)]
+        else:
+            dest=QFileDialog.getExistingDirectory(parent,'Download selected media',start)
+            if not dest:return
+            folder=Path(dest);pairs=[];used=set()
+            for source,name in entries:
+                source=Path(source);target=folder/export_name(source,name);base=target;n=2
+                while str(target).casefold() in used:
+                    target=base.with_name(f'{base.stem}_{n}{base.suffix}');n+=1
+                used.add(str(target).casefold());pairs.append((source,target))
+        if manifest and QMessageBox.question(parent,'Generation JSON','Also copy the original generation JSON? It may contain prompts and local paths.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:
+            manifest=Path(manifest);pairs.append((manifest,folder/manifest.name))
+        self.cfg['export_folder']=str(folder)
+        try:save(self.cfg)
+        except OSError:pass
+        done=0;errors=[];skipped=0
+        for source,target in pairs:
+            try:
+                if source.resolve()==target.resolve():skipped+=1;continue
+                overwrite=target.exists()
+                if overwrite and QMessageBox.question(parent,'Replace file?',f'{target.name} already exists. Replace it?',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:skipped+=1;continue
+                copy_media(source,target,overwrite);done+=1
+            except Exception as e:errors.append(f'{source.name}: {e}')
+        message=f'Saved {done} file(s) to {folder}. Skipped: {skipped}.'
+        if errors:QMessageBox.warning(parent,'Download incomplete',message+'\n'+'\n'.join(errors))
+        else:QMessageBox.information(parent,'Download',message)
+    def open_output(self):
+        if hasattr(self,'last'):QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last)))
+    def get_quote(self):
+        if self.provider=="kinovi":return self.kinovi_get_quote()
+        if self.provider=="vivix":return
+        if not self.current or not self.schema:return self.note('Select a model with a published parameter schema first.')
+        model=self.current['id'];schema=self.schema;prompt=self.prompt.toPlainText();values=self.values();refs=list(self.refs);budget=self.budget_value();auto=self.spend_mode.currentData()=='auto';a=API(self.key);ep=self.endpoint()
+        if auto:
+            budget=authorized_limit(10000,0,self.ceiling.text())
+        if budget is None:return self.note('Enter a valid spending limit first.')
+        if any(not p.is_file() for _,_,p in refs):
+            QMessageBox.warning(self,'Missing references','Relink or remove missing references before validating.');return
+        known={tag.lower() for tag,_,_ in self.prompt.entries}
+        missing=sorted({m.group() for m in re.finditer(r'(?<![\w@])@(?:Image|Video|Audio)\d+\b',prompt,re.I) if m.group().lower() not in known})
+        if missing:
+            QMessageBox.warning(self,'Missing references','Resolve these prompt tags before validating: '+', '.join(missing));return
+        self.invalidate();revision=self.revision;optimize=self.optimize_images.isChecked()
+        def work(s):
+            # Validate media mapping before any uploads.
+            build_payload(model,schema,prompt,values,[(k,r,'file_placeholder') for k,r,p in refs],validate=False);uploaded=[]
+            for k,r,p in refs:
+                original=p;limit=10000000 if k=="Image" else 50000000
+                if p.stat().st_size>limit:
+                    if k!="Image" or not optimize:raise ValueError(f"{p.name}: exceeds {limit/1000000:g} MB upload limit")
+                    s("Optimizing "+p.name);p=prepare_image(p,ROOT/"Cache"/"Optimized",limit);s(f"Reference optimized: {original.stat().st_size/1e6:.2f} MB → {p.stat().st_size/1e6:.2f} MB; original preserved")
+                st=p.stat();ck=(str(p),st.st_mtime_ns,st.st_size);cached=self.cache.get(ck)
+                if not cached or time.time()-cached[0]>22*3600:s('Uploading '+p.name);cached=(time.time(),a.upload(p));self.cache[ck]=cached
+                uploaded.append((k,r,cached[1]))
+            payload=build_payload(model,schema,prompt,values,uploaded);request={**payload,'validate':True,'max_cost':budget};self.last_request=safe_request(request);s('Validation request: '+json.dumps(self.last_request));s('Reference mapping: '+json.dumps(reference_summary(payload)))
+            try:q=a.call('POST',ep,json=request)
+            except RuntimeError as e:
+                if str(e).startswith('HTTP 400:'):
+                    hints=validation_hints(payload,schema)
+                    if hints:raise RuntimeError(str(e)+'\n\n'+hints) from e
+                raise
+            return payload,q,budget
+        def done(x):
+            if revision!=self.revision or a.key!=self.key:return self.note("Discarded stale validation; settings changed.")
+            self.quoted=x;self.note(json.dumps(x[1],indent=2));self.note(f"Quote received: requested budget ${x[2]}; current budget ${self.budget_value()}");self.update_price()
+        self.task(work,done,kind="quote")
+    def endpoint(self):
+        m=self.current;eps=m.get('endpoints',[]);text=json.dumps(eps)
+        if '/v1/images/edits' in text and ('edit' in m['id'] or '/v1/images/generations' not in text):return '/v1/images/edits'
+        return '/v1/video/generations' if m.get('type')=='video' or '/v1/video/generations' in text else '/v1/images/generations'
+    def generate(self):
+        if self.provider=="kinovi":return self.kinovi_generate()
+        if self.provider=="vivix":return self.generate_vivix()
+        if self.active_job or not self.quoted:return
+        self.update_price()
+        if not self.gen.isEnabled():return
+        p,q,_=self.quoted;b=self.budget_value();auto=self.spend_mode.currentData()=='auto'
+        if q.get('expires_at',time.time()+1)<time.time():self.invalidate();return self.note('Quote expired. Request a new quote.')
+        ep=self.endpoint();out=self.output();a=API(self.key)
+        if QMessageBox.question(self,'Authorize generation',f"Estimated ${q.get('cost_usd')}; validated maximum ${q.get('max_cost_usd')}; your authorized limit ${b}. Submit paid job?")!=QMessageBox.Yes:return
+        project=self.project_data();started_at=time.time();name=self.creation_name.text().strip() or model_name(self.current);date=time.strftime('%Y-%m-%d');template=self.name_template.text() or '{name}';base=template.replace('{name}',name).replace('{model}',model_name(self.current)).replace('{date}',date);dest=out/date if self.date_folders.isChecked() else out;self.cfg.update(date_folders=self.date_folders.isChecked(),name_template=template);self.active_title=name+' • '+model_name(self.current)+' • '+str(project['settings'].get('duration_seconds',''))+'s • '+str(project['settings'].get('resolution',''))+' • $'+str(q.get('cost_usd'));self.active_title+=' • Audio '+('ON' if any(project['settings'].get(k) is True for k in ('audio','generate_audio','enable_audio','sound')) else 'OFF requested' if any(project['settings'].get(k) is False for k in ('audio','generate_audio','enable_audio','sound')) else 'AUTO / unspecified');self.active_status='Submitting'
+        self.invalidate();body={**p,'max_cost':b};self.last_request=safe_request(body);uid=str(uuid.uuid4());reference_paths=[str(path) for _,_,path in self.refs]
+        def work(s):
+            manifest=job_folder(out,'Pending')/(uid+'.json');record={'creation_name':name,'output_folder':str(dest),'output_root':str(out),'filename_base':base,'request':body,'endpoint':ep,'idempotency_key':uid,'references':reference_paths,'project':project,'started_at':started_at};write_json(manifest,record);s('Submitting generation: '+json.dumps({'endpoint':ep,'model':body['model'],'pricing_mode':'endpoint_validation','max_cost':body['max_cost'],'quoted_maximum':q.get('max_cost_usd'),'estimate':q.get('cost_usd')}))
+            s('Request settings: '+json.dumps(safe_request(body)));record['quote']=q;write_json(manifest,record)
+            try:
+                fresh=a.call('POST',ep,json={**body,'validate':True});record['preflight']=fresh;write_json(manifest,record);s('Final validation: '+json.dumps(fresh))
+                maximum=fresh.get('max_cost_usd')
+                if fresh.get('valid') is not True or fresh.get('within_max_cost') is False or not isinstance(maximum,(int,float)) or not math.isfinite(maximum) or maximum<0 or maximum>b or (not auto and maximum>q['max_cost_usd']):raise RuntimeError('Price validation changed or exceeds your authorization. Get a fresh validation before generating. No paid request submitted.')
+                result=a.call('POST',ep,json=body,headers={'Idempotency-Key':uid} if 'video' in ep else {})
+            except Exception as e:
+                record['submission_error']=str(e);manifest=move_job(manifest,record,out,'Interrupted')
+                if 'max_cost_too_low' in str(e):s(f'Pricing conflict: submitted max_cost=${body["max_cost"]}; validated maximum=${q.get("max_cost_usd")}. No automatic retry. See manifest: {manifest.name}')
+                raise
+            record['response']=result;write_json(manifest,record);return self.finish_job(a,result,record,manifest,s)
+        self.task(work,self.finished,kind="generation")
+    def finish_job(self,a,result,record,manifest,s):
+        poll=result.get('poll_url') or (record['endpoint']+'/'+result['id'] if result.get('id') and 'video' in record['endpoint'] else None)
+        previous=None
+        while result.get('status') in ('queued','running','processing','pending','in_progress','submitted'):
+            if result['status']!=previous:s('Generation status: '+result['status']);previous=result['status']
+            for _ in range(7):
+                if QThread.currentThread().isInterruptionRequested():
+                    if record.get('output_root'):manifest=move_job(manifest,record,record['output_root'],'Interrupted')
+                    raise RuntimeError('Stopped waiting; remote job may continue. Resume using '+manifest.name)
+                time.sleep(1)
+            try:result=a.call('GET',poll)
+            except Exception:
+                if record.get('output_root'):move_job(manifest,record,record['output_root'],'Interrupted')
+                raise
+            record['response']=result;write_json(manifest,record)
+        if result.get('status') in ('failed','canceled','cancelled'):
+            if record.get('output_root'):move_job(manifest,record,record['output_root'],'Failed')
+            raise RuntimeError(json.dumps(result))
+        files=[];dest=Path(record.get('output_folder',manifest.parent));stem=creation_stem(dest,record.get('filename_base',manifest.stem));items=result.get('results') or result.get('data') or []
+        for i,item in enumerate(result.get('results') or result.get('data') or []):
+            ext=mimetypes.guess_extension(item.get('content_type','')) or ('.mp4' if 'video' in record['endpoint'] else '.png');p=dest/(stem+(f'_{i+1}' if len(items)>1 else '')+ext)
+            tmp=p.with_name(p.name+'.part')
+            try:
+                if item.get('url'):a.download(item['url'],tmp)
+                elif item.get('b64_json'):tmp.write_bytes(base64.b64decode(item['b64_json']))
+                else:continue
+                tmp.replace(p);files.append(str(p))
+            except Exception:
+                tmp.unlink(missing_ok=True)
+                for f in files:Path(f).unlink(missing_ok=True)
+                if record.get('output_root'):move_job(manifest,record,record['output_root'],'Interrupted')
+                raise
+        record.update(response=result,outputs=files,completed_at=time.time());
+        if files:
+            target=dest/(stem+'.json');write_json(target,record);
+            if target!=manifest:manifest.unlink(missing_ok=True)
+        else:write_json(manifest,record)
+        return files,result,any(record.get('request',{}).get(k) is True for k in ('audio','generate_audio','enable_audio','sound'))
+    def finished(self,x):
+        self.update_price();files,result,expected=x;self.note('Completed • Kinovi credits '+str(result.get('creditsUsed','unknown'))) if result.get('provider')=='kinovi' else self.note(('Completed • '+vivix_cost_label(result['pricing_estimate']) if result.get('pricing_estimate') else 'Completed • Vivix provider billing') if result.get('provider')=='vivix' else 'Completed • cost '+str(result.get('usage',{}).get('cost_usd','pending/unknown')))
+        if files:
+            for f in files:
+                try:
+                    p=Path(f);item=self.library.add(p,media_kind(p))
+                    if item['category']=='Uncategorized':item['category']='Generated Media';self.library.save()
+                except Exception as e:self.note('Output saved, library archive failed: '+str(e))
+            self.show_media(files[0],expected_audio=expected)
+        else:self.note('No downloadable media returned; see JSON manifest.')
+        QTimer.singleShot(300,self.refresh_balance)
+    def resume(self):
+        if self.active_job:return self.note("A job is already active.")
+        f,_=QFileDialog.getOpenFileName(self,'Select job manifest',str(job_folder(self.output(),'Pending').parent),'JSON (*.json)')
+        if not f:return
+        p=Path(f);a=API(self.key)
+        try:r0=read_json(p)
+        except Exception as e:return self.note(str(e))
+        if output_paths(p,r0):return self.note('Already downloaded. Open creation instead.')
+        if r0.get('provider')=='kinovi':return self.kinovi_resume(r0,p)
+        if r0.get('provider')=='vivix':
+            if not self.vkey:return self.note('Enter Vivix key before resuming.')
+            if not r0.get('response',{}).get('job_id'):return self.note('No remote job ID. Check Vivix dashboard before resubmitting.')
+            a=Vivix(self.vkey)
+            def work(s):
+                r0['response']=a.poll(r0['response']['job_id']);write_json(p,r0);return self.finish_vivix(a,r0,p,s)
+            self.active_title=r0.get('creation_name','Vivix');self.active_status='Resuming';return self.task(work,self.finished,kind='generation')
+        self.active_title=r0.get('creation_name','Recovered creation');self.active_status='Resuming'
+        def work(s):
+            r=json.loads(p.read_text());result=r.get('response',{});poll=result.get('poll_url') or (r['endpoint']+'/'+result['id'] if result.get('id') else None)
+            if not poll:raise ValueError('No recorded remote job ID. Check dashboard before resubmitting.')
+            return self.finish_job(a,a.call('GET',poll),r,p,s)
+        self.task(work,self.finished,kind="generation")
+    def closeEvent(self,e):
+        if self.jobs:e.ignore();self.note('Wait for active request to finish before closing.');return
+        e.accept()
+if __name__=='__main__':
+    qInstallMessageHandler(lambda mode,context,message:(diagnostic(message), print(message) if sys.stderr is not None else None));app=QApplication(sys.argv);app.setStyle('Fusion');app.setStyleSheet('''
+QWidget { background:#171821; color:#e9e8f2; font-size:13px; }
+QLabel { padding:3px; }
+QLabel#sectionHeading { color:#b8a4ff; font-weight:700; padding-top:7px; }
+QLineEdit,QPlainTextEdit,QTextEdit,QListWidget,QTableWidget,QComboBox,QSpinBox,QDoubleSpinBox { background:#222432; border:1px solid #45475d; border-radius:7px; padding:7px; selection-background-color:#655099; selection-color:white; }
+QLineEdit:focus,QPlainTextEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus { border-color:#a48aef; }
+QAbstractItemView { background:#222432; alternate-background-color:#292a39; selection-background-color:#655099; selection-color:white; }
+QListWidget::item:selected:!active { background:#44385f; color:white; }
+QPushButton { background:#7653d1; color:white; border:1px solid #9475e2; border-radius:7px; padding:9px; }
+QPushButton:hover { background:#8966e0; border-color:#b8a4ff; }
+QPushButton:pressed { background:#6040b5; }
+QPushButton:focus { border-color:#d6c8ff; }
+QPushButton:checked { background:#554478; border-color:#a48aef; }
+QPushButton#generate { background:#7957db; font-weight:bold; font-size:16px; }
+QPushButton#generate:hover { background:#906bea; }
+QPushButton:disabled,QPushButton#generate:disabled { background:#292a36; color:#77798a; border-color:#393b4b; }
+QCheckBox { spacing:7px; }
+QCheckBox::indicator { width:16px; height:16px; border:1px solid #77728e; border-radius:4px; background:#222432; }
+QCheckBox::indicator:checked { background:#7957db; border:4px solid #b8a4ff; }
+QCheckBox::indicator:disabled { background:#292a36; border-color:#45475d; }
+QScrollBar:vertical { background:#1c1d28; width:12px; margin:0; }
+QScrollBar:horizontal { background:#1c1d28; height:12px; margin:0; }
+QScrollBar::handle { background:#56506e; border-radius:5px; min-height:24px; min-width:24px; }
+QScrollBar::handle:hover { background:#9475e2; }
+QScrollBar::add-line,QScrollBar::sub-line { width:0; height:0; }
+QScrollBar::add-page,QScrollBar::sub-page { background:transparent; }
+QComboBox::drop-down { border:0; width:24px; background:#353047; border-top-right-radius:6px; border-bottom-right-radius:6px; }
+QComboBox QAbstractItemView { border:1px solid #655099; }
+QHeaderView::section { background:#353047; color:#e9e8f2; padding:6px; border:0; }
+QTabBar::tab { background:#303247; padding:8px 12px; }
+QTabBar::tab:selected { background:#655099; color:white; }
+QTabWidget::pane { border:1px solid #45475d; }
+QToolTip { background:#353047; color:white; border:1px solid #9475e2; }
+QSplitter::handle { background:#655099; }
+QSplitter::handle:hover { background:#b8a4ff; }
+''');w=Window();w.show();sys.exit(app.exec())

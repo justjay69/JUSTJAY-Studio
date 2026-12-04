@@ -1,0 +1,6 @@
+PySide6>=6.7,<7
+requests>=2.32,<3
+keyring>=25,<26
+jsonschema>=4.23,<5
+Pillow>=10.4,<13
+imageio-ffmpeg>=0.5,<1

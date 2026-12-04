@@ -1,0 +1,8 @@
+JUSTJAY Studio v0.6.0 Alpha — presentation refresh
+New default modern theme, navigation rail, compact controls and image reference thumbnails.
+Classic layout button restores the original toolbar placement and theme without restarting.
+Hide navigation collapses the rail. Existing tools still open their original dialogs.
+The generation engine, settings, library, projects, pricing and provider modules are unchanged.
+Video/audio reference icons are placeholders, not decoded thumbnails.
+The existing illustrated guide describes v0.5.1; the continuation supplement describes v0.5.2.
+This alpha has not been live-tested on Windows. Keep your v0.5.2 ZIP for rollback.

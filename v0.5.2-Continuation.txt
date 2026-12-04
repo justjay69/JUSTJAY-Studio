@@ -1,0 +1,10 @@
+JUSTJAY Studio Lite v0.5.2 — Continuation update
+
+Continue Video is beneath the preview. Select an existing video, then choose:
+Economy: extracts the final PNG and replaces references with a First frame role.
+Premium: extracts the selected ending duration (default 3 seconds), retaining ordinary image references if selected. Existing audio/video references are replaced.
+The optional continuity instructions replace the prompt with a template for the next scene. Uncheck to retain your prompt. Generation is never submitted automatically.
+
+Vivix: up to 8 images, 4 videos, 4 audio files. Video maximum 20 MB; image/audio maximum 10 MB. Audio/video each <=15 seconds, separately <=20 seconds combined. Keyframes cannot be mixed with ordinary references. Set image roles using Role. Keyframe charges are not specified by the supplied API documentation; displayed estimate excludes any such fee. Promotional rates may change.
+
+FFmpeg helper is installed by Install.bat. Existing installations: extract over existing files and run Install.bat once to add the helper. Original videos and user settings are preserved. Existing illustrated v0.5.1 guide remains included; new controls are described here. MartLLM compatibility depends on model schema.
