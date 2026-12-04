@@ -62,16 +62,16 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 ## Documentation
 
 - [Kinovi AI — v0.7.0 Alpha setup and test guide](KINOVI-TEST.md)
-- [Illustrated documentation index](Docs/README.md)
-- [Interactive user guide](Docs/User-Guide.html)
-- [Visual manual (PDF)](Docs/User-Manual.pdf)
-- [Quick start (PDF)](Docs/Quick-Start.pdf)
+- [Illustrated documentation index](DOCS/README.md)
+- [Interactive user guide](DOCS/User-Guide.html)
+- [Visual manual (PDF)](DOCS/User-Manual.pdf)
+- [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history through v0.6.9](CHANGELOG.md)
 
 Open **User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The existing illustrated guides cover v0.6.9; use the Kinovi guide for the new v0.7.0 workflow.
 
 ## Development and Alpha status
 
-Private Alpha; direct commits to `main`. The v0.7.0 build was accepted after user testing. Five offline mocked Kinovi adapter tests passed and Python modules compiled during the build. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
+Public Alpha; direct commits to `main`. The v0.7.0 build was accepted after user testing. Five offline mocked Kinovi adapter tests passed and Python modules compiled during the build. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
 
 Keep credentials, local settings, generated media and caches out of version control. Store API keys locally using Studio's provider-specific credential storage.
