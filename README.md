@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.7.0 Alpha · AI Creative Workspace for Windows**
+**v0.7.2 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -14,7 +14,18 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
 
-## What's new in v0.7.0 Alpha
+## What's new in v0.7.2 Alpha
+
+- Windows Media Foundation is the default playback backend on Windows, addressing audio startup delays and freezes observed with FFmpeg on the maintainer's PC.
+- Loading, buffering and playback error indicators.
+- Optional FFmpeg fallback: close Studio and run `Start-FFmpeg.bat`; `Start-Software.bat` disables FFmpeg hardware decoding.
+- Fixed unwanted I-beam cursors outside text fields.
+- Clear Prompt button with undo support and timestamped, deduplicated generation status logs.
+- No new dependencies or changes to the three provider integrations.
+
+See [v0.7.2 update notes](UPDATE-0.7.2.txt) for more details.
+
+## Kinovi integration (v0.7.0 Alpha)
 
 - Added Kinovi AI as the third provider using its MCP beta API.
 - Live model discovery, search and filters without a hardcoded Kinovi model list.
@@ -36,7 +47,7 @@ See the [Kinovi setup and test guide](KINOVI-TEST.md) for detailed instructions 
 
 ### Existing installation
 
-Close Studio and back up your installation. Extract the updated application files over the existing Studio folder and run `Start.bat`. Preserve `.venv`, `settings.json`, `Library`, `Projects` and `Output`. The v0.7.0 Kinovi update requires no new dependencies.
+Close Studio and back up your installation. Extract the updated application files over the existing Studio folder and run `Start.bat`. Preserve `.venv`, `settings.json`, `Library`, `Projects` and `Output`. The v0.7.2 update requires no new dependencies.
 
 ## Getting started
 
@@ -66,12 +77,12 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Interactive user guide](DOCS/User-Guide.html)
 - [Visual manual (PDF)](DOCS/User-Manual.pdf)
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
-- [Version history through v0.6.9](CHANGELOG.md)
+- [Version history](CHANGELOG.md)
 
 Open **User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The existing illustrated guides cover v0.6.9; use the Kinovi guide for the new v0.7.0 workflow.
 
 ## Development and Alpha status
 
-Public Alpha; direct commits to `main`. The v0.7.0 build was accepted after user testing. Five offline mocked Kinovi adapter tests passed and Python modules compiled during the build. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
+Public Alpha; direct commits to `main`. The v0.7.2 media backend update was accepted after local Windows user testing. Compatibility with all codecs and Windows systems is not guaranteed. Five offline mocked Kinovi adapter tests passed and Python modules compiled during the build. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
 
 Keep credentials, local settings, generated media and caches out of version control. Store API keys locally using Studio's provider-specific credential storage.

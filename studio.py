@@ -1,10 +1,15 @@
+# Select the proven Windows multimedia backend before any Qt import.
+import os, sys
+if sys.platform == 'win32':
+    os.environ.setdefault('QT_MEDIA_BACKEND', 'windows')
+
 from modern_ui import Shell
 from kinovi_ui import KinoviUI
 from kinovi import SERVICE as KINOVI_SERVICE
 from continuation import extract, probe
 from vivix import reference_stats, attach_references
 from vivix_pricing import DEFAULT as VIVIX_PRICING, estimate as vivix_estimate, label as vivix_cost_label
-import sys, os, json, time, uuid, mimetypes, base64, math, re
+import json, time, uuid, mimetypes, base64, math, re
 from pathlib import Path
 from spending import authorized_limit
 from vivix import Vivix, MODELS as VIVIX_MODELS, SERVICE as VIVIX_SERVICE
@@ -15,7 +20,7 @@ from workspace import Library, write_json, read_json, output_paths, find_manifes
 from urllib.parse import quote, urlparse, urljoin
 import requests, keyring, jsonschema
 from PySide6.QtCore import Qt, QEvent, QThread, Signal, QUrl, QTimer, QSize, QStringListModel, qInstallMessageHandler
-from PySide6.QtGui import QPixmap, QDesktopServices, QTextCursor, QIcon, QStandardItem, QStandardItemModel, QImageReader, QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QPainter, QShortcut, QKeySequence
+from PySide6.QtGui import QPixmap, QDesktopServices, QTextCursor, QIcon, QStandardItem, QStandardItemModel, QImageReader, QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QPainter, QShortcut, QKeySequence, QCursor
 from PySide6.QtWidgets import *
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaMetaData
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -239,6 +244,10 @@ class ReferenceEditor(QPlainTextEdit):
         # Child overlay, not a separate popup window: works inside modal dialogs.
         self.picker=QListWidget(self.viewport())
         self.picker.setFocusPolicy(Qt.NoFocus)
+        # The picker is a child of an I-beam text viewport.
+        self.picker.setCursor(Qt.ArrowCursor)
+        self.picker.viewport().setCursor(Qt.ArrowCursor)
+        self.viewport().setCursor(Qt.IBeamCursor)
         self.picker.setStyleSheet('QListWidget { background: #292938; color: white; border: 1px solid #b8a4ff; } QListWidget::item { padding: 5px; } QListWidget::item:selected { background: #655099; color: white; }')
         self.picker.hide()
         self.picker.itemClicked.connect(lambda item:self.insert_reference(item.data(Qt.UserRole)))
@@ -331,7 +340,7 @@ class FullscreenPlayer(QDialog):
             self.surface.setStyleSheet('background:black;')
             self.surface.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
         layout.addWidget(self.surface,1)
-        self.surface.setMouseTracking(True);self.surface.installEventFilter(self)
+        self.surface.setCursor(Qt.ArrowCursor);self.surface.setMouseTracking(True);self.surface.installEventFilter(self)
         self.controls=QWidget();row=QHBoxLayout(self.controls);layout.addWidget(self.controls)
         self.controls.setStyleSheet('background:#191922;')
         if not self.is_image:
@@ -359,7 +368,7 @@ class FullscreenPlayer(QDialog):
         if self.controls.underMouse():self.timer.start(1500);return
         self.controls.hide();self.surface.setCursor(Qt.BlankCursor)
     def reveal(self):
-        self.controls.show();self.surface.unsetCursor();self.timer.start(3000)
+        self.controls.show();self.surface.setCursor(Qt.ArrowCursor);self.timer.start(3000)
     def mouseMoveEvent(self,event):self.reveal();super().mouseMoveEvent(event)
     def eventFilter(self,obj,event):
         if obj is self.surface:
@@ -385,7 +394,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setWindowTitle('JUSTJAY STUDIO v0.7.0 Alpha — Kinovi test'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.7.2 Alpha — Media backend test'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY  /  STUDIO'); brand.setStyleSheet('font-size:26px;font-weight:800;color:#b8a4ff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select); top.addStretch();self.balance=QLabel('Not connected');top.addWidget(self.balance)
         for label,fn in [('Refresh balance',self.refresh_balance),('API key',self.settings),('Refresh models',self.refresh),('Compare prices',self.compare_prices),('Output folder',self.folder)]:
@@ -429,7 +438,7 @@ class Window(QMainWindow, KinoviUI):
         self.naming_panel=QWidget();nl=QVBoxLayout(self.naming_panel);nl.setContentsMargins(0,0,0,0);nl.setSpacing(3);l.addWidget(self.naming_panel)
         self.creation_name=QLineEdit();self.creation_name.setPlaceholderText('Creation name (optional — automatic if blank)');nl.addWidget(self.creation_name)
         naming=QHBoxLayout();nl.addLayout(naming);self.date_folders=QCheckBox('Date folders');self.date_folders.setChecked(self.cfg.get('date_folders',True));naming.addWidget(self.date_folders);self.name_template=QLineEdit(self.cfg.get('name_template','{name}'));self.name_template.setToolTip('Filename template: {name}, {model}, {date}');naming.addWidget(self.name_template);naming.addWidget(QLabel('Filename template'))
-        prompt_header=QHBoxLayout();l.addLayout(prompt_header);prompt_header.addWidget(section_label('03 / PROMPT'));prompt_header.addStretch();self.naming_toggle=QPushButton("Filename");self.naming_toggle.setCheckable(True);self.naming_toggle.toggled.connect(self.naming_panel.setVisible);prompt_header.addWidget(self.naming_toggle);expand=QPushButton('Expand prompt');expand.setToolTip('Open a larger prompt editor');expand.clicked.connect(self.expand_prompt);prompt_header.addWidget(expand);self.prompt=ReferenceEditor();self.prompt.setPlaceholderText('Describe your scene… Type @ to insert a reference.');self.prompt.setMinimumHeight(110);self.prompt.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding);l.addWidget(self.prompt,1);self.counter=QLabel('0 characters');self.prompt.textChanged.connect(lambda:self.counter.setText(f'{len(self.prompt.toPlainText())} characters'));prompt_header.insertWidget(1,self.counter)
+        prompt_header=QHBoxLayout();l.addLayout(prompt_header);prompt_header.addWidget(section_label('03 / PROMPT'));prompt_header.addStretch();self.naming_toggle=QPushButton("Filename");self.naming_toggle.setCheckable(True);self.naming_toggle.toggled.connect(self.naming_panel.setVisible);prompt_header.addWidget(self.naming_toggle);expand=QPushButton('Expand prompt');expand.setToolTip('Open a larger prompt editor');expand.clicked.connect(self.expand_prompt);prompt_header.addWidget(expand);clear=QPushButton("Clear prompt");clear.setToolTip("Clear prompt text only (Ctrl+Z to undo)");clear.clicked.connect(self.clear_prompt);prompt_header.addWidget(clear);self.prompt=ReferenceEditor();self.prompt.setPlaceholderText('Describe your scene… Type @ to insert a reference.');self.prompt.setMinimumHeight(110);self.prompt.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding);l.addWidget(self.prompt,1);self.counter=QLabel('0 characters');self.prompt.textChanged.connect(lambda:self.counter.setText(f'{len(self.prompt.toPlainText())} characters'));prompt_header.insertWidget(1,self.counter)
         self.settings_panel=QWidget();settings_layout=QVBoxLayout(self.settings_panel);settings_layout.setContentsMargins(8,0,8,4);settings_layout.setSpacing(3);settings_layout.addWidget(section_label("04 / MODEL SETTINGS"));self.options=CompactSettings();self.form=self.options;settings_layout.addWidget(self.options);left_column_layout.addWidget(self.settings_panel,0)
         self.budget=QLineEdit(str(self.cfg.get('budget',1)));self.budget.setPlaceholderText('Fixed USD limit');self.budget.setToolTip('Maximum authorized charge in USD')
         self.spend_mode=QComboBox();self.spend_mode.addItem('Automatic (%)','auto');self.spend_mode.addItem('Fixed ($)','fixed');self.spend_mode.setCurrentIndex(1 if self.cfg.get('spend_mode')=='fixed' else 0)
@@ -440,13 +449,19 @@ class Window(QMainWindow, KinoviUI):
         self.vivix_rates=QPushButton('Vivix rates');self.vivix_rates.clicked.connect(self.edit_vivix_pricing);self.vivix_rates.hide();tools.addWidget(self.vivix_rates);self.price=QLabel('Quote required before generation');self.price.setStyleSheet('font-size:18px;color:#a9e5b9');self.price.setWordWrap(True);outer.addWidget(self.price)
         row=QHBoxLayout();outer.addLayout(row);self.qbtn=QPushButton('Validate live price');self.qbtn.clicked.connect(self.get_quote);row.addWidget(self.qbtn);self.gen=QPushButton('GENERATE');self.gen.setObjectName('generate');self.gen.clicked.connect(self.generate);row.addWidget(self.gen);self.gen.setEnabled(False)
         r.addWidget(section_label('OUTPUT / PREVIEW'))
-        self.filename=QLabel('No output yet');self.filename.setWordWrap(True);r.addWidget(self.filename)
+        preview_header=QHBoxLayout();r.addLayout(preview_header)
+        self.filename=QLabel('No output yet');self.filename.setWordWrap(True);preview_header.addWidget(self.filename,1)
+        self.preview_status=QLabel('');self.preview_status.setStyleSheet('color:#b8a4ff;');self.preview_status.setCursor(Qt.ArrowCursor);preview_header.addWidget(self.preview_status)
+        self.preview_starting=False
         self.stack=QStackedWidget();self.stack.setMinimumHeight(180);r.addWidget(self.stack,1)
         self.picture=QLabel('Your creations appear here');self.picture.setAlignment(Qt.AlignCenter);self.picture.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored);self.stack.addWidget(self.picture)
         self.video=QVideoWidget();self.video.setAspectRatioMode(Qt.KeepAspectRatio);self.stack.addWidget(self.video)
         self.original=QPixmap();self.picture.installEventFilter(self);self.video.installEventFilter(self)
         self.player=QMediaPlayer(self);self.audio=QAudioOutput(self);self.player.setAudioOutput(self.audio);self.player.setVideoOutput(self.video)
-        self.player.tracksChanged.connect(self.inspect_tracks);self.player.mediaStatusChanged.connect(lambda status:self.inspect_tracks() if status==QMediaPlayer.MediaStatus.LoadedMedia else None);self.player.errorOccurred.connect(lambda error,message:self.note('Playback error: '+str(message)))
+        self.player.tracksChanged.connect(self.inspect_tracks)
+        self.player.mediaStatusChanged.connect(self.preview_media_status)
+        self.player.playbackStateChanged.connect(self.preview_playback_state)
+        self.player.errorOccurred.connect(self.preview_playback_error)
         controls=QHBoxLayout();r.addLayout(controls);self.seek=QSlider(Qt.Horizontal);self.seek.setRange(0,0);controls.addWidget(self.seek,1);self.clock=QLabel('0:00 / 0:00');controls.addWidget(self.clock)
         self.seek.sliderMoved.connect(self.player.setPosition);self.player.durationChanged.connect(lambda d:self.seek.setRange(0,d));self.player.positionChanged.connect(self.media_position)
         self.loop=QCheckBox('Loop');controls.addWidget(self.loop);self.loop.toggled.connect(lambda on:self.player.setLoops(-1 if on else 1))
@@ -463,10 +478,30 @@ class Window(QMainWindow, KinoviUI):
         self.job_label=QLabel('Ready');outer.addWidget(self.job_label);self.timer=QTimer(self);self.timer.timeout.connect(self.tick);self.timer.start(1000)
         self.stop_wait=QPushButton('Stop waiting');self.stop_wait.clicked.connect(self.stop_polling);self.stop_wait.setEnabled(False);row.addWidget(self.stop_wait,3,0,1,3)
         self.shell=Shell(self,outer,top,tools,split);self.render_refs()
+        # Explicit non-text cursors; keep native splitter and text-edit cursors.
+        self.centralWidget().setCursor(Qt.ArrowCursor)
+        for widget in (self.picture,self.video,self.stack,self.shell.sidebar,self.shell.nav_scroll.viewport(),self.list,self.list.viewport()):
+            widget.setCursor(Qt.ArrowCursor)
+        for button in self.findChildren(QAbstractButton):
+            button.setCursor(Qt.ArrowCursor)
+        if os.getenv('JUSTJAY_CURSOR_DEBUG')=='1':
+            self._last_cursor_debug=None
+            self._cursor_debug_timer=QTimer(self)
+            self._cursor_debug_timer.timeout.connect(self._inspect_cursor)
+            self._cursor_debug_timer.start(250)
+            diagnostic('Cursor diagnostics enabled')
         self.provider_select.currentIndexChanged.connect(self.switch_provider)
         if self.cfg.get("provider")=="kinovi":self.provider_select.setCurrentIndex(2)
         elif self.cfg.get("provider")=="vivix":self.provider_select.setCurrentIndex(1)
         elif self.key: QTimer.singleShot(0,self.refresh)
+    def _inspect_cursor(self):
+        widget=QApplication.widgetAt(QCursor.pos())
+        if widget is None:return
+        override=QApplication.overrideCursor()
+        state=(widget.metaObject().className(),widget.objectName(),widget.cursor().shape().name,override.shape().name if override is not None else 'None')
+        if state!=self._last_cursor_debug:
+            self._last_cursor_debug=state
+            diagnostic('Cursor: widget=%s name=%s shape=%s override=%s' % state)
     def switch_provider(self,*args):
         new=self.provider_select.currentData()
         if new==self.provider:return
@@ -557,6 +592,16 @@ class Window(QMainWindow, KinoviUI):
         finally:tmp.unlink(missing_ok=True)
         record.update(outputs=[str(p)],completed_at=time.time());write_json(dest/(stem+'.json'),record);manifest.unlink(missing_ok=True)
         return [str(p)],{**result,'provider':'vivix','pricing_estimate':record.get('pricing_estimate')},False
+    def clear_prompt(self):
+        self.prompt.picker.hide()
+        if self.prompt.toPlainText():
+            cursor=self.prompt.textCursor()
+            cursor.beginEditBlock()
+            cursor.select(QTextCursor.Document)
+            cursor.removeSelectedText()
+            cursor.endEditBlock()
+            self.prompt.setTextCursor(cursor)
+        self.prompt.setFocus()
     def expand_prompt(self):
         dialog=QDialog(self);dialog.setWindowTitle('JUSTJAY / Expanded prompt editor')
         dialog.setWindowFlag(Qt.WindowMaximizeButtonHint,True)
@@ -583,8 +628,19 @@ class Window(QMainWindow, KinoviUI):
             cursor=self.prompt.textCursor();cursor.setPosition(position);self.prompt.setTextCursor(cursor)
             self.prompt.setFocus()
     def note(self,s):
-        if str(s).startswith('Generation status: '):self.active_status=str(s).split(': ',1)[1]
-        msg=str(s).replace(self.key,'[redacted]') if self.key else str(s);msg=msg.replace(self.vkey,'[redacted]') if self.vkey else msg;msg=msg.replace(self.kkey,'[redacted]') if self.kkey else msg;msg=redact(msg);self.log.appendPlainText(msg);self.statusBar().showMessage('Generation active — see technical log' if self.active_job else msg);diagnostic(msg)
+        msg=str(s)
+        for key in (self.key,self.vkey,self.kkey):
+            if key:msg=msg.replace(key,'[redacted]')
+        msg=redact(msg)
+        if msg.startswith('Generation status: '):
+            self.active_status=msg.split(': ',1)[1]
+            # Filter only unchanged polling states; preserve errors and other messages.
+            if self.active_job is not None:
+                if getattr(self,'_last_logged_generation_status',None)==msg:return
+                self._last_logged_generation_status=msg
+        self.log.appendPlainText('['+time.strftime('%H:%M:%S')+'] '+msg)
+        self.statusBar().showMessage('Generation active — see technical log' if self.active_job else msg)
+        diagnostic(msg)
     def invalidate(self,*a):
         self.revision+=1;self.quoted=None;self.kinovi_quote=None;self.update_price()
     def spending_changed(self,*args):
@@ -646,7 +702,7 @@ class Window(QMainWindow, KinoviUI):
         if kind=='generation' and self.active_job:return
         w=Worker(fn);self.jobs[w]=(done,kind);w.status.connect(self.note);w.done.connect(self.task_done);w.error.connect(self.task_error);w.finished.connect(self.task_cleanup)
         if kind=='generation':
-            self.active_job=w;self.started=time.monotonic();self.stop_wait.setEnabled(True);self.tick();self.update_price()
+            self._last_logged_generation_status=None;self.active_job=w;self.started=time.monotonic();self.stop_wait.setEnabled(True);self.tick();self.update_price()
         if kind=='quote':self.qbtn.setEnabled(False)
         w.start()
     def release_task(self,w):
@@ -1411,10 +1467,41 @@ class Window(QMainWindow, KinoviUI):
                 self.prompt.setPlainText(prefix+'\n\nNEW SCENE ACTION:\n')
             self.invalidate();self.note('Continuation ready. Enter new scene action and confirm generation. Original video unchanged.')
         self.task(work,done)
+    def preview_media_status(self,status):
+        media=QMediaPlayer.MediaStatus
+        if status==media.NoMedia:
+            if self.player.source().isEmpty():
+                self.preview_starting=False;self.preview_status.clear()
+        elif status==media.LoadingMedia:
+            self.preview_status.setText('Loading media…')
+        elif status==media.LoadedMedia:
+            self.inspect_tracks()
+            if not self.preview_starting:self.preview_status.clear()
+        elif status==media.StalledMedia:
+            self.preview_status.setText('Buffering…')
+        elif status==media.BufferingMedia:
+            self.preview_status.setText('Loading media…' if self.preview_starting else 'Buffering…')
+        elif status==media.BufferedMedia:
+            if not self.preview_starting:self.preview_status.clear()
+        elif status==media.EndOfMedia:
+            self.preview_starting=False;self.preview_status.clear()
+        elif status==media.InvalidMedia:
+            self.preview_starting=False;self.preview_status.setText('Playback unavailable')
+            self.preview_status.setToolTip('Try Open output, or restart Studio with Start-FFmpeg.bat.')
+    def preview_playback_state(self,state):
+        if state==QMediaPlayer.PlaybackState.PausedState:
+            self.preview_starting=False;self.preview_status.clear()
+    def preview_playback_error(self,error,message):
+        self.preview_starting=False;self.preview_status.setText('Playback error')
+        self.preview_status.setToolTip('Try Open output, or restart Studio with Start-FFmpeg.bat.')
+        self.note('Playback error: '+str(message))
     def play(self):
         if self.player.playbackState()==QMediaPlayer.PlayingState:self.player.pause()
         else:self.player.play()
     def media_position(self,pos):
+        if pos>0 and self.preview_starting:
+            self.preview_starting=False
+            if self.player.mediaStatus()!=QMediaPlayer.MediaStatus.StalledMedia:self.preview_status.clear()
         if not self.seek.isSliderDown():self.seek.setValue(pos)
         def fmt(ms):return f'{ms//60000}:{ms//1000%60:02d}'
         self.clock.setText(fmt(pos)+' / '+fmt(self.player.duration()))
@@ -1453,6 +1540,7 @@ class Window(QMainWindow, KinoviUI):
         active=getattr(self,"fullscreen_dialog",None)
         if active is not None:active.reject();active.cleanup()
         self.expected_audio=expected_audio;self.inspected_source=None
+        self.preview_starting=False;self.preview_status.clear();self.preview_status.setToolTip('')
         self.last=Path(p).resolve();self.player.stop();self.player.setSource(QUrl());self.filename.setText(self.last.name)
         self.preview_buttons['Download / Save As'].setEnabled(self.last.is_file());self.preview_buttons['Open output'].setEnabled(True);self.preview_buttons['Full screen'].setEnabled(True);self.preview_buttons['Play / pause'].setEnabled(media_kind(self.last)!='Image')
         if media_kind(self.last)=='Image':
@@ -1460,7 +1548,11 @@ class Window(QMainWindow, KinoviUI):
             if self.original.isNull():self.picture.setText('Image could not be decoded');self.note('Image preview failed')
             else:self.fit_picture()
         else:
-            self.original=QPixmap();self.stack.setCurrentWidget(self.video);self.player.setSource(QUrl.fromLocalFile(str(self.last)));self.player.play()
+            self.original=QPixmap();self.stack.setCurrentWidget(self.video)
+            self.preview_starting=True;self.preview_status.setText('Loading media…')
+            # Preserve the exact setSource/play sequence that worked in the Windows backend test.
+            self.player.setSource(QUrl.fromLocalFile(str(self.last)))
+            if self.player.mediaStatus()!=QMediaPlayer.MediaStatus.InvalidMedia:self.player.play()
     def download_preview(self):
         if hasattr(self,'last'):self.export_media([(self.last,None)],self)
     def export_media(self,entries,parent,manifest=None):
@@ -1645,6 +1737,7 @@ class Window(QMainWindow, KinoviUI):
         if self.jobs:e.ignore();self.note('Wait for active request to finish before closing.');return
         e.accept()
 if __name__=='__main__':
+    diagnostic('Requested multimedia backend: '+os.getenv('QT_MEDIA_BACKEND','Qt default'))
     qInstallMessageHandler(lambda mode,context,message:(diagnostic(message), print(message) if sys.stderr is not None else None));app=QApplication(sys.argv);app.setStyle('Fusion');app.setStyleSheet('''
 QWidget { background:#171821; color:#e9e8f2; font-size:13px; }
 QLabel { padding:3px; }

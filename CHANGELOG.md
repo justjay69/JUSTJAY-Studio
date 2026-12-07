@@ -1,3 +1,25 @@
+# v0.7.2 Alpha — Media backend and UI stability
+
+- Default to Windows Media Foundation on Windows; provide manual FFmpeg and FFmpeg software-decoding launchers.
+- Show loading, buffering and playback errors in the preview.
+- Preserve original generated media without transcoding.
+- Maintainer reports improved playback in Windows testing; broad compatibility is not certified.
+- No new dependencies or provider changes.
+
+# v0.7.1 Alpha — UI stability
+
+- Correct unwanted I-beam cursor behavior outside text fields.
+- Add Clear Prompt next to Expand Prompt, with undo support.
+- Timestamp technical logs and suppress repeated generation statuses within each job.
+- Preserve existing references, settings and provider functionality.
+
+# v0.7.0 Alpha — Kinovi integration
+
+- Add Kinovi as the third provider, with live model discovery, credit validation, job polling and downloads.
+- Retain MartLLM and Vivix workflows.
+
+---
+
 # v0.6.9 Alpha — JUSTJAY Studio
 
 - Retired the Lite designation in the application window title and current documentation.

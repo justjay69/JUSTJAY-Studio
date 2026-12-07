@@ -1,0 +1,22 @@
+JUSTJAY Studio v0.7.2 Alpha — Media backend test
+Incremental update for the cursor-fixed v0.7.1 UI test.
+
+1. Close Studio. Back up studio.py, Start.bat, Start-Debug.bat and Start-Software.bat.
+2. Extract this ZIP directly into the existing Studio folder. Overwrite those files.
+3. Run Start.bat. The title should say v0.7.2 Alpha — Media backend test.
+   No new dependencies are needed. The default backend is Windows Media Foundation.
+4. Replay previously problematic videos. Check sound from the beginning, looping,
+   seeking, fullscreen, and image/audio previews. Loading media appears beside
+   the filename during startup. The underlying setSource/play sequence is preserved.
+5. If a format is not supported, close Studio and run Start-FFmpeg.bat instead.
+   Start-Software.bat is the optional FFmpeg software-decoding test.
+   Start-Debug.bat uses Windows; Start-Debug.bat ffmpeg uses FFmpeg.
+   The fallback is manual, not automatic; the backend is chosen at launch.
+   If dependencies must be reinstalled, Install.bat launches the normal Windows backend;
+   close that instance and launch the desired fallback afterward.
+   Logs/studio.log records the requested backend at startup.
+
+Provider integrations, generation, spending protection, prompt clearing, log
+filtering, cursor behavior, thumbnail implementation and original files remain unchanged.
+No configuration or private data is included. For rollback restore the four backed-up
+files and remove Start-FFmpeg.bat if desired. Windows GUI testing remains necessary.
