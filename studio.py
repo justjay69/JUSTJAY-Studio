@@ -5,6 +5,9 @@ if sys.platform == 'win32':
 
 from modern_ui import Shell
 from kinovi_ui import KinoviUI
+from creative_defaults import preferred_default, kind as creative_kind
+from kinovi_options import valid_value, duration_spec, duration_metadata
+from duration_settings import DEFAULT_DURATION, is_duration, seconds, match_duration, parse_duration, initial_duration
 from kinovi import SERVICE as KINOVI_SERVICE
 from continuation import extract, probe
 from vivix import reference_stats, attach_references
@@ -16,6 +19,8 @@ from vivix import Vivix, MODELS as VIVIX_MODELS, SERVICE as VIVIX_SERVICE
 from export_media import export_name, copy_media
 from optimization import prepare_image
 from thumbnails import VideoThumbnails
+from reference_thumbnails import reference_key, duration_label, read_video_reference
+from concurrent.futures import ThreadPoolExecutor
 from workspace import Library, write_json, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
 from urllib.parse import quote, urlparse, urljoin
 import requests, keyring, jsonschema
@@ -114,14 +119,14 @@ def pricing_text(m):
 def load_schema_cache():
     try:
         d=json.loads((ROOT/'model_schemas.json').read_text(encoding='utf-8'))
-        return {k:v['schema'] for k,v in d.items() if time.time()-v['time']<86400 and isinstance(v['schema'],dict)}
+        return {k:v['schema'] for k,v in d.items() if v.get('schema_version')==2 and time.time()-v['time']<86400 and isinstance(v['schema'],dict)}
     except (OSError,ValueError,TypeError,KeyError,AttributeError):return {}
 def cache_schema(mid,d):
     path=ROOT/'model_schemas.json'
     try:old=json.loads(path.read_text(encoding='utf-8'))
     except (OSError,ValueError):old={}
     if not isinstance(old,dict):old={}
-    old[mid]={'time':time.time(),'schema':d};write_json(path,old)
+    old[mid]={'time':time.time(),'schema':d,'schema_version':2};write_json(path,old)
 def load():
     try: return json.loads(SET.read_text())
     except (OSError,ValueError): return {}
@@ -153,6 +158,18 @@ class Worker(QThread):
 def schema_of(m):
     s=m.get('parameters',{})
     return s if isinstance(s,dict) else {}
+def mart_reference_schema(api,model,schema,refs,status):
+    # Always check the current contract for reference-video quotes. Cached
+    # capabilities can become stale even within their normal 24-hour lifetime.
+    if not any(kind=='Video' for kind,_,_ in refs):return schema
+    status('MartLLM: fetching live reference-video schema for '+model)
+    detail=api.call('GET','/v1/models/'+quote(model,safe='/'),headers={'Cache-Control':'no-cache'})
+    fresh=schema_of(detail) if isinstance(detail,dict) else {}
+    props=fresh.get('properties')
+    if not isinstance(props,dict) or not props:
+        raise ValueError('MartLLM: live model response has no usable parameters.properties for '+model+'; no references uploaded.')
+    status('MartLLM live schema fields: '+', '.join(sorted(props)))
+    return fresh
 def media_kind(p):
     e=p.suffix.lower()
     if e=='.webm':return 'Video' if probe(p)[1] else 'Audio'
@@ -177,8 +194,8 @@ def build_payload(model,schema,prompt,values,refs,validate=True):
                 body[f]=id
             items=regular
             if not items:continue
-        if any(f in props for f in (arr, 'reference_'+kind.lower()+'s', kind.lower()+'_urls', 'input_'+kind.lower()+'s')):
-            arr=next(f for f in (arr, 'reference_'+kind.lower()+'s', kind.lower()+'_urls', 'input_'+kind.lower()+'s') if f in props)
+        if any(f in props for f in (arr, 'reference_'+kind.lower()+'s', 'reference_'+kind.lower()+'_urls', kind.lower()+'_urls', 'input_'+kind.lower()+'s')):
+            arr=next(f for f in (arr, 'reference_'+kind.lower()+'s', 'reference_'+kind.lower()+'_urls', kind.lower()+'_urls', 'input_'+kind.lower()+'s') if f in props)
             spec=props[arr]; mx=spec.get('maxItems')
             if mx is not None and len(items)>mx:raise ValueError(f'{kind}: maximum {mx}')
             body[arr]=[{'url':id,'role':'reference'} if spec.get('items',{}).get('type')=='object' or (kind=='Image' and spec.get('items',{}).get('type')!='string') else id for _,id in items]
@@ -392,16 +409,16 @@ class Window(QMainWindow, KinoviUI):
         elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
             QMessageBox.warning(self,'User guide','Could not open the guide. Open the HTML file in the Docs folder manually.')
     def __init__(self):
-        super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
+        super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.7.2 Alpha — Media backend test'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.7.3 Alpha — MartLLM live schema test'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY  /  STUDIO'); brand.setStyleSheet('font-size:26px;font-weight:800;color:#b8a4ff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select); top.addStretch();self.balance=QLabel('Not connected');top.addWidget(self.balance)
         for label,fn in [('Refresh balance',self.refresh_balance),('API key',self.settings),('Refresh models',self.refresh),('Compare prices',self.compare_prices),('Output folder',self.folder)]:
             b=QPushButton(label);b.clicked.connect(fn);top.addWidget(b)
             if label in ("Refresh balance","Refresh models","Compare prices"):self.provider_widgets.append(b)
         tools=QHBoxLayout();outer.addLayout(tools)
-        for label,fn in [('Media library',self.add_from_library),('History',self.history_dialog),('Save project',self.save_project),('Load JSON',self.load_project),('Open creation',self.open_creation),('Model info',self.model_info),('Open logs',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOGS))))]:
+        for label,fn in [('Media library',self.add_from_library),('History',self.history_dialog),('Save Project',self.save_project),('Load Project',self.load_project),('Open creation',self.open_creation),('Model info',self.model_info),('Open logs',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOGS))))]:
             b=QPushButton(label);b.clicked.connect(fn);tools.addWidget(b)
         guide=QPushButton('User guide');guide.clicked.connect(self.open_user_guide);tools.addWidget(guide)
         self.optimize_images=QCheckBox("Auto-optimize images");self.optimize_images.setChecked(self.cfg.get("optimize_images",True));self.optimize_images.setToolTip("Preserve originals; compress oversized upload copies");self.optimize_images.toggled.connect(self.optimization_changed);tools.addWidget(self.optimize_images);tools.addStretch()
@@ -477,6 +494,9 @@ class Window(QMainWindow, KinoviUI):
         self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumHeight(190);r.addWidget(self.log);self.log.hide();toggle.toggled.connect(self.log.setVisible);self.statusBar().showMessage('Ready');self.prompt.textChanged.connect(self.invalidate);self.budget.textChanged.connect(self.spending_changed);self.spend_mode.currentIndexChanged.connect(self.spending_changed);self.tolerance.valueChanged.connect(self.spending_changed);self.ceiling.textChanged.connect(self.spending_changed);self.spending_changed()
         self.job_label=QLabel('Ready');outer.addWidget(self.job_label);self.timer=QTimer(self);self.timer.timeout.connect(self.tick);self.timer.start(1000)
         self.stop_wait=QPushButton('Stop waiting');self.stop_wait.clicked.connect(self.stop_polling);self.stop_wait.setEnabled(False);row.addWidget(self.stop_wait,3,0,1,3)
+        self.reference_preview_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='reference-preview')
+        self.reference_preview_pending={};self.reference_preview_cache={}
+        self.reference_preview_timer=QTimer(self);self.reference_preview_timer.setInterval(100);self.reference_preview_timer.timeout.connect(self.poll_reference_previews)
         self.shell=Shell(self,outer,top,tools,split);self.render_refs()
         # Explicit non-text cursors; keep native splitter and text-edit cursors.
         self.centralWidget().setCursor(Qt.ArrowCursor)
@@ -502,12 +522,83 @@ class Window(QMainWindow, KinoviUI):
         if state!=self._last_cursor_debug:
             self._last_cursor_debug=state
             diagnostic('Cursor: widget=%s name=%s shape=%s override=%s' % state)
+    def remember_creative_settings(self):
+        if self.current and self.fields:
+            for name,widget in self.fields.items():
+                if widget.property('durationControl'):self.finish_duration_edit(name,widget)
+            current=self.values()
+            saved={k:v for k,v in current.items() if creative_kind(k)}
+            if saved:self.creative_session[(self.provider,self.current['id'])]=saved
+    def creative_initial(self,mid,name,choices,fallback):
+        saved=self.creative_session.get((self.provider,mid),{})
+        if name in saved and any(type(v) is type(saved[name]) and v==saved[name] for v in choices):return saved[name]
+        return preferred_default(name,choices,fallback)
+    def duration_widget(self,name,prop,choices,complete,default,required=False):
+        # Only user actions change the shared preference. A model's fallback never does.
+        w=QComboBox();w.setFixedWidth(145);w.setProperty('durationControl',True)
+        w.duration_schema=prop;w.duration_complete=complete
+        choices=[v for v in choices if v is not None and valid_value(prop,v)]
+        preferred=self.cfg.get('duration_preference',DEFAULT_DURATION)
+        initial=initial_duration(preferred,choices,default,prop,not complete)
+        if not complete:
+            w.setEditable(True);w.setInsertPolicy(QComboBox.NoInsert)
+            if initial is not None and match_duration(initial,choices) is None:choices.append(initial)
+        if not required or not choices:w.addItem('Enter seconds…' if required and not complete else 'Select duration…' if required else 'Provider default',None)
+        for v in choices:
+            n=seconds(v);label='Auto' if n==-1 or str(v).lower()=='auto' else (str(n)+' s' if n is not None else str(v))
+            w.addItem(label,v)
+        i=w.findData(initial)
+        if i>=0:w.setCurrentIndex(i)
+        if not complete:
+            w.lineEdit().setPlaceholderText('Enter seconds')
+            w.setToolTip('Provider did not advertise a complete duration list. Enter seconds; validate live credits before generating.')
+            w.duration_dirty=False
+            w.lineEdit().textEdited.connect(lambda _text,widget=w:setattr(widget,'duration_dirty',True))
+            w.lineEdit().editingFinished.connect(lambda k=name,widget=w:self.finish_duration_edit(k,widget))
+            w.editTextChanged.connect(self.invalidate)
+        else:w.setToolTip('Model-supported durations. Your selection is remembered across models and providers.')
+        if initial is not None and match_duration(preferred,[initial]) is None:
+            w.setToolTip(w.toolTip()+'\nPreferred duration: '+str(preferred)+'; this model uses a supported alternative. Your preference is unchanged.')
+        w.activated.connect(lambda _i,k=name,widget=w:self.remember_duration(k,widget))
+        w.currentIndexChanged.connect(self.invalidate)
+        return w
+    def duration_widget_value(self,w):
+        if not w.duration_complete and (w.currentIndex()<0 or w.currentText()!=w.itemText(w.currentIndex())):
+            return parse_duration(w.currentText(),w.duration_schema)
+        return w.currentData()
+    def finish_duration_edit(self,k,w):
+        if getattr(w,'duration_dirty',False):
+            w.duration_dirty=False;self.remember_duration(k,w)
+    def remember_duration(self,k,w):
+        if self.fields.get(k) is not w:return
+        v=self.duration_widget_value(w)
+        if v is not None and valid_value(w.duration_schema,v):
+            self.cfg['duration_preference']=v;save(self.cfg)
+    def restore_duration(self,k,w,v):
+        if v is None:
+            i=w.findData(None)
+            if i>=0:w.setCurrentIndex(i);return True
+            return False
+        choices=[w.itemData(i) for i in range(w.count())]
+        match=match_duration(v,choices)
+        if match is not None:w.setCurrentIndex(w.findData(match))
+        elif not w.duration_complete:
+            candidate=parse_duration(v,w.duration_schema)
+            if candidate is None or not valid_value(w.duration_schema,candidate):return False
+            w.setEditText(str(candidate))
+        else:return False
+        # Restoring a project changes its local duration, not the shared preference.
+        w.duration_dirty=False
+        return True
     def switch_provider(self,*args):
         new=self.provider_select.currentData()
         if new==self.provider:return
-        if self.provider=='vivix':self.cfg['vivix_settings']=self.values()
+        self.remember_creative_settings()
+        if self.provider=='vivix' and self.fields:self.cfg['vivix_settings']=self.values()
         elif self.provider=='kinovi':self.kinovi_models=self.models;self.cfg['kinovi_settings']=self.values()
-        else:self.mart_models=self.models;self.cfg['mart_settings']=self.values()
+        elif self.provider=='mart':
+            self.mart_models=self.models
+            if self.fields:self.cfg['mart_settings']=self.values()
         self.provider=new;self.cfg['provider']=new;save(self.cfg);self.current=None;self.quoted=None;self.fields={};self.form.clear();self.model.blockSignals(True);self.model.clear()
         for w in self.provider_widgets:w.setVisible(new!='vivix')
         for w in (self.mode,self.audio_filter):w.setVisible(new=='mart')
@@ -520,19 +611,28 @@ class Window(QMainWindow, KinoviUI):
             self.models=self.kinovi_models;self.kinovi_filter()
             if self.kkey:self.kinovi_refresh()
         else:
-            self.models=self.mart_models;self.pending_restore={'model':self.cfg.get('model'),'settings':self.cfg.get('mart_settings',{})};self.filter_models()
+            self.models=self.mart_models;self.pending_restore={'model':self.cfg.get('model'),'settings':{k:v for k,v in self.cfg.get('mart_settings',{}).items() if not is_duration(k)}};self.filter_models()
             if self.key:self.refresh()
         self.invalidate()
     def vivix_detail(self):
         m=self.model.currentData()
         if not m:return
-        old=self.values() or self.cfg.get('vivix_settings',{});self.current=m;self.schema={};self.fields={};self.form.clear();self.cfg['vivix_model']=m['id'];save(self.cfg)
-        for k,label,vals,default,width in [('aspect_ratio','Aspect Ratio',['16:9','9:16','1:1','4:3','3:4'],'16:9',110),('duration','Duration',list(range(5,16)),10,110),('resolution','Resolution',['720p','1080p','1440p'],'720p',110),('pe_mode','Enhancement',['standard','enhanced'],'standard',130)]:
+        self.remember_creative_settings();old_mid=(self.current or {}).get('id') or self.cfg.get('vivix_model');old=self.values() or self.cfg.get('vivix_settings',{});self.current=m;self.schema={};self.fields={};self.form.clear();self.cfg['vivix_model']=m['id'];save(self.cfg)
+        for k,label,vals,default,width in [('aspect_ratio','Aspect Ratio',['16:9','9:16','1:1','4:3','3:4'],'9:16',110),('duration','Duration',list(range(5,16)),10,110),('resolution','Resolution',['720p','1080p','1440p'],'720p',110),('pe_mode','Enhancement',['standard','enhanced'],'standard',130)]:
+            if is_duration(k):
+                w=self.duration_widget(k,{'type':'integer','enum':vals},vals,True,old.get(k,default),True)
+                self.fields[k]=w;self.form.addRow(label,w);w.currentIndexChanged.connect(self.vivix_changed)
+                continue
             w=QComboBox()
             for v in vals:w.addItem(str(v),v)
-            w.setCurrentIndex(max(0,w.findData(old.get(k,default))));w.setFixedWidth(width);self.fields[k]=w;self.form.addRow(label,w);w.currentIndexChanged.connect(self.vivix_changed)
+            initial=old.get(k,default) if not creative_kind(k) or old_mid==m['id'] else default
+            if creative_kind(k):
+                saved=self.creative_session.get(('vivix',m['id']),{})
+                if k in saved and saved[k] in vals:initial=saved[k]
+                elif old_mid!=m['id'] or k not in old:initial=self.creative_initial(m['id'],k,vals,default)
+            i=w.findData(initial);w.setCurrentIndex(i if i>=0 else max(0,w.findData(default)));w.setFixedWidth(width);self.fields[k]=w;self.form.addRow(label,w);w.currentIndexChanged.connect(self.vivix_changed)
         w=QLineEdit();w.setPlaceholderText('Random');w.setText(str(old.get('seed','')));w.setFixedWidth(130);self.fields['seed']=w;self.form.addRow('Seed',w);w.textChanged.connect(self.vivix_changed)
-        self.info.setText('Vivix · OMNI: 8 images / 4 videos / 4 audio · or keyframes · Direct billing');self.invalidate()
+        self.info.setText('Vivix · OMNI: 8 images / 4 videos / 4 audio · or keyframes · Direct billing');self.vivix_changed()
     def vivix_changed(self,*args):
         self.cfg['vivix_settings']=self.values();save(self.cfg);self.invalidate()
     def vivix_cost(self):
@@ -847,6 +947,7 @@ class Window(QMainWindow, KinoviUI):
         self.model.setCurrentIndex(ix);self.model.blockSignals(False)
         self.hide_model_button.setText('Restore selected model' if ix>=0 and mid in self.hidden_ids() else 'Hide selected model');self.hide_model_button.setEnabled(ix>=0)
         if ix<0:
+            self.remember_creative_settings()
             self.current=None;self.schema={};self.invalidate();self.info.setText(f'{len(rows)} matching models — select a model' if rows else 'No matching models. Audio generation is not enabled in this release.' if k=='Audio' else 'No matching models');self.star.setText('☆')
             self.form.clear()
             self.fields={}
@@ -857,6 +958,7 @@ class Window(QMainWindow, KinoviUI):
         m=self.model.currentData();self.invalidate()
         self.hide_model_button.setEnabled(bool(m));self.hide_model_button.setText('Restore selected model' if m and m['id'] in self.hidden_ids() else 'Hide selected model')
         if not m:return
+        self.remember_creative_settings()
         self.schema={};self.current=m;self.fields={};
         self.form.clear()
         mid=m['id'];a=API(self.key);self.star.setText('★' if mid in self.cfg.get('favorites',[]) else '☆')
@@ -869,11 +971,15 @@ class Window(QMainWindow, KinoviUI):
             self.fields={}
             for k,p in sorted(self.schema.get('properties',{}).items(), key=lambda item: {'aspect_ratio':0,'duration_seconds':1,'duration':1,'resolution':2}.get(item[0],3 if item[0] in audio_fields(self.current) else 4)):
                 if k in ('model','prompt','image','image_url','end_image_url','video_url','audio_url') or k.startswith(('input_','reference_')) or k.endswith('_urls') or 'const' in p:continue
+                if is_duration(k):
+                    choices,complete=duration_spec(p,field=duration_metadata(d,k))
+                    w=self.duration_widget(k,p,choices,complete,p.get('default'),k in self.schema.get('required',[]))
+                    self.fields[k]=w;self.form.addRow('Duration',w);continue
                 if p.get('type') not in ('boolean','integer','number','string','array','object') and 'enum' not in p:continue
                 if 'enum' in p:
                     w=QComboBox()
                     for v in p['enum']:w.addItem(str(v),v)
-                    default=p.get('default',12 if k in ('duration_seconds','duration') else None);i=w.findData(default)
+                    default=p.get('default',12 if k in ('duration_seconds','duration') else None);initial=self.creative_initial(mid,k,[v for v in p['enum'] if valid_value(p,v)] if creative_kind(k) else p['enum'],default);i=w.findData(initial)
                     if i>=0:w.setCurrentIndex(i)
                     w.currentIndexChanged.connect(self.invalidate)
                 elif p.get('type')=='boolean':
@@ -882,7 +988,7 @@ class Window(QMainWindow, KinoviUI):
                     if is_audio and k not in self.schema.get('required',[]):w.addItem('Auto',None)
                     w.addItem('Off' if is_audio else 'OFF — Disabled',False)
                     w.addItem('On' if is_audio else 'ON — Enabled',True)
-                    initial=self.cfg.get('audio_preferences',{}).get(mid,{}).get(k,None if k not in self.schema.get('required',[]) else p.get('default',True)) if is_audio else p.get('default',False)
+                    initial=self.cfg.get('audio_preferences',{}).get(mid,{}).get(k,self.creative_initial(mid,k,[v for v in (False,True) if valid_value(p,v)],p.get('default',None if k not in self.schema.get('required',[]) else False))) if is_audio else p.get('default',False)
                     w.setCurrentIndex(max(0,w.findData(initial)))
                     def style_boolean(index,widget=w):
                         widget.setStyleSheet('QComboBox { background:#302941; color:#d8c4ff; border:1px solid #8d79d6; font-weight:bold; }' if widget.currentData() is None else 'QComboBox { background:#203c35; color:#b8f5d0; border:1px solid #579d80; font-weight:bold; }' if widget.currentData() is True else 'QComboBox { background:#392c32; color:#ffb8b8; border:1px solid #a16b77; font-weight:bold; }')
@@ -905,7 +1011,7 @@ class Window(QMainWindow, KinoviUI):
                 restore=self.pending_restore;self.pending_restore=None;self.restore_values(restore.get('settings',{}))
             self.cfg['model']=mid;self.cfg['recent']=[mid]+[x for x in self.cfg.get('recent',[]) if x!=mid][:19];save(self.cfg)
         if mid in self.model_cache:done(self.model_cache[mid])
-        else:self.task(lambda s:a.call('GET','/v1/models/'+quote(mid,safe='/')),done)
+        else:self.task(lambda s:a.call('GET','/v1/models/'+quote(mid,safe='/'),headers={'Cache-Control':'no-cache'}),done)
     def remember_audio(self,mid,k,on):
         self.cfg.setdefault('audio_preferences',{}).setdefault(mid,{})[k]=on;save(self.cfg)
     def model_info(self):
@@ -939,7 +1045,8 @@ class Window(QMainWindow, KinoviUI):
     def values(self):
         out={}
         for k,w in self.fields.items():
-            v=w.currentData() if isinstance(w,QComboBox) else w.isChecked() if isinstance(w,QCheckBox) else w.value() if isinstance(w,(QSpinBox,QDoubleSpinBox)) else w.text()
+            v=self.duration_widget_value(w) if w.property('durationControl') else w.currentData() if isinstance(w,QComboBox) else w.isChecked() if isinstance(w,QCheckBox) else w.value() if isinstance(w,(QSpinBox,QDoubleSpinBox)) else w.text()
+            if w.property('durationControl') and v is None:continue
             if v!='':
                 if w.property('jsonParameter'):
                     try:v=json.loads(v)
@@ -978,12 +1085,13 @@ class Window(QMainWindow, KinoviUI):
         return {'provider':self.provider,'format':'justjay-project-v1','creation_name':self.creation_name.text(),'model':self.current['id'] if self.current else None,'prompt':self.prompt.toPlainText(),'settings':self.values(),'budget':self.budget_value(),'references':[{'kind':k,'role':r,'path':str(p),'library_id':next((a['id'] for a in self.library.items if self.library.path(a)==p),None)} for k,r,p in self.refs]}
     def save_project(self):
         folder=ROOT/'Projects';folder.mkdir(exist_ok=True)
-        f,_=QFileDialog.getSaveFileName(self,'Save project',str(folder/'project.json'),'JSON (*.json)')
+        f,_=QFileDialog.getSaveFileName(self,'Save Project',str(folder/'project.json'),'JSON (*.json)')
         if f:
             try:write_json(f,self.project_data());self.note('Saved project: '+f)
             except Exception as e:self.note(e)
     def load_project(self):
-        f,_=QFileDialog.getOpenFileName(self,'Load project or generation manifest',str(self.output()),'JSON (*.json)')
+        folder=ROOT/'Projects';folder.mkdir(exist_ok=True)
+        f,_=QFileDialog.getOpenFileName(self,'Load Project or Generation Manifest',str(folder),'JSON (*.json)')
         if f:self.restore_project(Path(f))
     def restore_values(self,values):
         skipped=[]
@@ -993,7 +1101,9 @@ class Window(QMainWindow, KinoviUI):
                 if i>=0:w.setCurrentIndex(i)
         for k,v in values.items():
             w=self.fields.get(k)
-            if isinstance(w,QComboBox):
+            if w is not None and w.property('durationControl'):
+                if not self.restore_duration(k,w,v):skipped.append(k)
+            elif isinstance(w,QComboBox):
                 i=w.findData(v)
                 if i>=0:w.setCurrentIndex(i)
                 else:skipped.append(k)
@@ -1364,6 +1474,46 @@ class Window(QMainWindow, KinoviUI):
                 if k=="Image" and p.stat().st_size>10000000:self.note("Oversized image archived; upload copy will be optimized during validation.")
             except Exception as e:self.note(e)
         self.render_refs();self.invalidate()
+    def reference_video_icon(self,item,p):
+        # Keep generation duration untouched: this is the reference file's metadata only.
+        try:key=reference_key(p)
+        except OSError:return
+        item.setData(Qt.UserRole,key)
+        if key not in self.reference_preview_cache:
+            item.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay))
+            item.setToolTip(item.toolTip()+'\nReading video duration…')
+            if key not in self.reference_preview_pending:
+                self.reference_preview_pending[key]=self.reference_preview_pool.submit(read_video_reference,key)
+            if not self.reference_preview_timer.isActive():self.reference_preview_timer.start()
+            return
+        data,duration=self.reference_preview_cache[key]
+        size=self.list.iconSize();pix=QPixmap(size);pix.fill(QColor('#202331'))
+        img=QPixmap();img.loadFromData(data)
+        if img.isNull():img=self.style().standardIcon(QStyle.SP_MediaPlay).pixmap(size)
+        img=img.scaled(size,Qt.KeepAspectRatio,Qt.SmoothTransformation)
+        painter=QPainter(pix)
+        try:
+            painter.drawPixmap((pix.width()-img.width())//2,(pix.height()-img.height())//2,img)
+            label=duration_label(duration);font=painter.font();font.setPixelSize(11);font.setBold(True);painter.setFont(font)
+            width=min(pix.width(),painter.fontMetrics().horizontalAdvance(label)+8)
+            painter.fillRect(pix.width()-width,pix.height()-16,width,16,QColor(0,0,0,210));painter.setPen(QColor('white'))
+            painter.drawText(pix.width()-width+3,pix.height()-4,label)
+        finally:painter.end()
+        item.setIcon(QIcon(pix))
+        item.setToolTip(item.toolTip().split('\nReading video duration…')[0]+'\nDuration: '+(duration_label(duration) if duration is not None else 'Unavailable'))
+    def poll_reference_previews(self):
+        for key,future in list(self.reference_preview_pending.items()):
+            if not future.done():continue
+            del self.reference_preview_pending[key]
+            try:self.reference_preview_cache[key]=future.result()
+            except Exception:self.reference_preview_cache[key]=(b'',None)
+            # Apply only to currently displayed, unchanged references; never rebuild the list.
+            for row in range(self.list.count()):
+                item=self.list.item(row)
+                if tuple(item.data(Qt.UserRole) or ())==key:
+                    self.reference_video_icon(item,Path(key[0]))
+        while len(self.reference_preview_cache)>128:self.reference_preview_cache.pop(next(iter(self.reference_preview_cache)))
+        if not self.reference_preview_pending:self.reference_preview_timer.stop()
     def render_refs(self):
         self.list.clear();counts={};entries=[]
         for k,role,p in self.refs:
@@ -1377,10 +1527,15 @@ class Window(QMainWindow, KinoviUI):
                         if size.isValid():reader.setScaledSize(size.scaled(QSize(136,84),Qt.KeepAspectRatio))
                         img=reader.read()
                         if not img.isNull():item.setIcon(QIcon(QPixmap.fromImage(img)))
-                    else:item.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay if k=='Video' else QStyle.SP_MediaVolume))
+                    elif k!='Video':item.setIcon(self.style().standardIcon(QStyle.SP_MediaVolume))
                     item.setToolTip(item.text()+'\n'+str(p));item.setText(tag+' · '+role)
+                    if k=='Video':self.reference_video_icon(item,p)
             else:
                 item=self.list.item(self.list.count()-1);item.setText(item.text()+'  |  MISSING');item.setForeground(QColor('#ff7777'));item.setToolTip(str(p))
+        # Cancel queued work for references that were removed before decoding started.
+        active={tuple(self.list.item(i).data(Qt.UserRole) or ()) for i in range(self.list.count())}
+        for key,future in list(self.reference_preview_pending.items()):
+            if key not in active and future.cancel():del self.reference_preview_pending[key]
         self.prompt.set_references(entries)
         if getattr(getattr(self,"shell",None),"modern",False):
             self.list.setFixedHeight(76 if self.refs else 0)
@@ -1610,8 +1765,15 @@ class Window(QMainWindow, KinoviUI):
             QMessageBox.warning(self,'Missing references','Resolve these prompt tags before validating: '+', '.join(missing));return
         self.invalidate();revision=self.revision;optimize=self.optimize_images.isChecked()
         def work(s):
-            # Validate media mapping before any uploads.
-            build_payload(model,schema,prompt,values,[(k,r,'file_placeholder') for k,r,p in refs],validate=False);uploaded=[]
+            # Recheck live reference-video capabilities before any uploads.
+            active_schema=mart_reference_schema(a,model,schema,refs,s)
+            try:
+                build_payload(model,active_schema,prompt,values,[(k,r,'file_placeholder') for k,r,p in refs],validate=False)
+            except ValueError as e:
+                if any(k=='Video' for k,_,_ in refs):
+                    raise ValueError(str(e)+'; live model: '+model+'; live schema fields: '+', '.join(sorted(active_schema.get('properties',{})))) from e
+                raise
+            uploaded=[]
             for k,r,p in refs:
                 original=p;limit=10000000 if k=="Image" else 50000000
                 if p.stat().st_size>limit:
@@ -1620,11 +1782,11 @@ class Window(QMainWindow, KinoviUI):
                 st=p.stat();ck=(str(p),st.st_mtime_ns,st.st_size);cached=self.cache.get(ck)
                 if not cached or time.time()-cached[0]>22*3600:s('Uploading '+p.name);cached=(time.time(),a.upload(p));self.cache[ck]=cached
                 uploaded.append((k,r,cached[1]))
-            payload=build_payload(model,schema,prompt,values,uploaded);request={**payload,'validate':True,'max_cost':budget};self.last_request=safe_request(request);s('Validation request: '+json.dumps(self.last_request));s('Reference mapping: '+json.dumps(reference_summary(payload)))
+            payload=build_payload(model,active_schema,prompt,values,uploaded);request={**payload,'validate':True,'max_cost':budget};self.last_request=safe_request(request);s('Validation request: '+json.dumps(self.last_request));s('Reference mapping: '+json.dumps(reference_summary(payload)))
             try:q=a.call('POST',ep,json=request)
             except RuntimeError as e:
                 if str(e).startswith('HTTP 400:'):
-                    hints=validation_hints(payload,schema)
+                    hints=validation_hints(payload,active_schema)
                     if hints:raise RuntimeError(str(e)+'\n\n'+hints) from e
                 raise
             return payload,q,budget
@@ -1735,6 +1897,7 @@ class Window(QMainWindow, KinoviUI):
         self.task(work,self.finished,kind="generation")
     def closeEvent(self,e):
         if self.jobs:e.ignore();self.note('Wait for active request to finish before closing.');return
+        self.reference_preview_timer.stop();self.reference_preview_pool.shutdown(wait=False,cancel_futures=True)
         e.accept()
 if __name__=='__main__':
     diagnostic('Requested multimedia backend: '+os.getenv('QT_MEDIA_BACKEND','Qt default'))

@@ -4,8 +4,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 import keyring
 from PySide6.QtCore import QThread, Qt
-from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QComboBox, QDialog, QVBoxLayout, QPlainTextEdit, QPushButton
+from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QComboBox, QDialog, QVBoxLayout, QPlainTextEdit, QPushButton, QFormLayout, QLabel
 from kinovi import Kinovi, SERVICE, build_inputs
+from kinovi_options import valid_value, options_plan, presentation_schema, duration_spec, duration_metadata
 from workspace import write_json, job_folder, move_job, creation_stem
 from optimization import prepare_image
 
@@ -28,6 +29,7 @@ class KinoviUI:
             a=Kinovi(key).connect();return a.catalog(),a.call('get_account')
         def done(x):
             if self.provider!='kinovi' or self.kkey!=key:return
+            self.remember_creative_settings()
             self.kinovi_models,self.kinovi_account=x;self.models=self.kinovi_models;self.kinovi_contracts={};self.current=None;self.schema={};self.fields={};self.kinovi_balance_display(self.kinovi_account);self.kinovi_filter()
             self.note(f'Kinovi: loaded {len(self.models)} live models')
         self.task(work,done)
@@ -55,37 +57,64 @@ class KinoviUI:
             if m['id']==mid:ix=i
         if ix<0 and rows:ix=0
         self.model.setCurrentIndex(ix);self.model.blockSignals(False);self.model_count.setText(f'{len(rows)} of {len(self.models)} live Kinovi models');self.hide_model_button.setEnabled(ix>=0)
-        if ix<0:self.current=None;self.schema={};self.fields={};self.form.clear();self.info.setText('No matching models. Enter API key or refresh models.');self.invalidate()
+        if ix<0:self.remember_creative_settings();self.current=None;self.schema={};self.fields={};self.form.clear();self.info.setText('No matching models. Enter API key or refresh models.');self.invalidate()
         elif not self.current or self.current['id']!=rows[ix]['id'] or not self.schema:self.kinovi_detail()
 
     def kinovi_detail(self):
-        m=self.model.currentData();self.current=m;self.schema={};self.fields={};self.form.clear();self.invalidate()
+        self.remember_creative_settings()
+        m=self.model.currentData();self.current=m;self.schema={};self.fields={};self.kinovi_auto_inputs={};self.form.clear();self.invalidate()
         if not m:return
         mid=m['id'];key=self.kkey;self.kinovi_selected=mid;self.cfg['kinovi_model']=mid;self.kinovi_save();self.star.setText('★' if mid in self.cfg.get('favorites',[]) else '☆');self.info.setText('Loading model contract…')
         def done(d):
             if self.provider!='kinovi' or self.kkey!=key or not self.current or self.current['id']!=mid:return
             self.kinovi_contracts[mid]=d;schema=d.get('jsonSchema');self.schema=schema if isinstance(schema,dict) else {};self.form.clear();self.fields={}
             if self.schema.get('type')!='object':self.info.setText('Model listed but no usable JSON Schema; paid submission disabled. See Model info.');self.invalidate();return
-            required=self.schema.get('required',[])
-            for name,p in self.schema.get('properties',{}).items():
-                if name=='prompt' or 'const' in p:continue
-                typ=p.get('type');default=p.get('default')
-                if 'enum' in p or typ=='boolean':
+            required=set(self.schema.get('required',[]))
+            main,extra,auto,hidden=options_plan(self.schema,mid)
+            self.kinovi_auto_inputs=auto
+            def make_widget(name,label):
+                original=self.schema['properties'][name];p=presentation_schema(original)
+                typ=p.get('type');default=p.get('default');choices=p.get('enum')
+                if choices is None and typ=='boolean':choices=[True,False]
+                if label.startswith('Duration'):
+                    field=duration_metadata(d,name)
+                    choices,complete=duration_spec(original,mid,field)
+                    if default is None and isinstance(field,dict):default=field.get('default')
+                    w=self.duration_widget(name,original,choices,complete,default,name in required)
+                    self.fields[name]=w
+                    return w
+                if choices is not None:
                     w=QComboBox();w.setFixedWidth(145)
-                    if name not in required:w.addItem('Provider default',None)
-                    for value in p.get('enum',[True,False]):w.addItem(str(value),value)
-                    i=w.findData(default)
+                    w.addItem('Select…' if name in required else 'Provider default',None)
+                    for value in choices:
+                        if value is None:continue
+                        display=('On' if value else 'Off') if isinstance(value,bool) else str(value)
+                        w.addItem(display,value)
+                    valid_choices=[v for v in choices if v is not None and valid_value(original,v)]
+                    if name not in required:valid_choices.append(None)
+                    initial=self.creative_initial(mid,name,valid_choices,default)
+                    i=w.findData(initial)
                     if i>=0:w.setCurrentIndex(i)
                     w.currentIndexChanged.connect(self.invalidate)
                 else:
-                    w=QLineEdit();w.setMaximumWidth(220)
+                    w=QLineEdit();w.setMaximumWidth(180)
                     if typ!='string':w.setProperty('jsonParameter',True)
                     if default is not None:w.setText(str(default) if typ=='string' else json.dumps(default))
-                    w.setPlaceholderText(('Required' if name in required else 'Optional')+' · '+str(typ or 'JSON'))
-                    # URL slots are editable for unusual model-specific inputs.
-                    if 'url' in name.lower():w.setPlaceholderText('Auto from refs / manual '+('JSON' if typ!='string' else 'URL'))
-                    w.textChanged.connect(self.invalidate)
-                w.setToolTip(str(p.get('description','')));self.fields[name]=w;self.form.addRow(name,w)
+                    hint='Random' if label=='Seed' else 'Required' if name in required else 'Provider default'
+                    if typ in ('array','object'):hint+=' · JSON'
+                    w.setPlaceholderText(hint);w.textChanged.connect(self.invalidate)
+                w.setToolTip(str(p.get('description','')));self.fields[name]=w
+                return w
+            for name,label in main:self.form.addRow(label,make_widget(name,label))
+            if extra:
+                button=QPushButton('Settings…');button.setFixedWidth(145)
+                dialog=QDialog(button);dialog.setWindowTitle('Kinovi additional settings');dialog.setMinimumWidth(340)
+                layout=QVBoxLayout(dialog);form=QFormLayout();layout.addLayout(form)
+                for name,label in extra:form.addRow(label,make_widget(name,label))
+                close=QPushButton('Done');close.clicked.connect(dialog.accept);layout.addWidget(close)
+                button.clicked.connect(dialog.exec);self.form.addRow('Optional',button)
+            if not main and not extra:
+                label=QLabel('Provider defaults');label.setToolTip('No editable creative settings in this model contract.');self.form.addRow('Settings',label)
             self.info.setText(f'Kinovi · {m["type"].title()} · live credit quote required · model-specific schema')
             if self.pending_restore and self.pending_restore.get('provider')=='kinovi' and self.pending_restore.get('model')==mid:
                 pending=self.pending_restore;self.pending_restore=None;self.restore_values(pending.get('settings',{}))
@@ -107,7 +136,7 @@ class KinoviUI:
     def kinovi_get_quote(self):
         if not self.current or not self.schema or not self.kkey:return self.note('Load a model contract first.')
         if self.active_job or any(k=='quote' for _,k in self.jobs.values()):return
-        self.invalidate();revision=self.revision;key=self.kkey;mid=self.current['id'];schema=self.schema;values=self.values();refs=list(self.refs);prompt=self.prompt.toPlainText().strip();opt=self.optimize_images.isChecked()
+        self.invalidate();revision=self.revision;key=self.kkey;mid=self.current['id'];schema=self.schema;values={**getattr(self,'kinovi_auto_inputs',{}),**self.values()};refs=list(self.refs);prompt=self.prompt.toPlainText().strip();opt=self.optimize_images.isChecked()
         known={tag.lower() for tag,_,_ in self.prompt.entries}
         if any(t.lower() not in known for t in re.findall(r'@(?:Image|Video|Audio)\d+\b',prompt,re.I)):return QMessageBox.warning(self,'Missing reference','Resolve missing reference tags before quoting.')
         if refs and QMessageBox.question(self,'Upload references','Validate price by uploading the selected reference files to Kinovi temporary storage? No generation is submitted. Links expire in seven days.')!=QMessageBox.Yes:return
@@ -117,7 +146,7 @@ class KinoviUI:
                 check_stop();status('Uploading Kinovi reference')
                 if opt and path.suffix.lower() in ('.jpg','.jpeg','.png','.webp','.heic','.avif'):path=prepare_image(path,ROOT/'UploadCache')
                 return a.upload(path)
-            inputs=build_inputs(schema,values,prompt,refs,upload);credits=a.estimate(mid,inputs)
+            inputs=build_inputs(schema,values,prompt,refs,upload,model_id=mid);credits=a.estimate(mid,inputs)
             return {'model':mid,'inputs':inputs,'credits':credits,'cap':math.ceil(credits),'revision':revision,'time':time.monotonic()}
         def done(q):
             if self.provider=='kinovi' and self.kkey==key and self.revision==revision:self.kinovi_quote=q;self.update_price()

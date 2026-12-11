@@ -1,3 +1,17 @@
+# v0.7.3 Alpha — Creative settings and reference compatibility
+
+- Simplified Kinovi model settings with automatic reference URLs and optional seed controls.
+- Model-specific duration dropdowns; a Studio-wide duration preference starts at 10 seconds and persists across providers and restarts. Unsupported values fall back without changing the preference.
+- Prefer 9:16, lowest advertised resolution and enabled audio where supported.
+- Video reference thumbnails show actual source duration without changing output duration.
+- Automatically select HappyWan combined-route mode from reference roles.
+- Save Project and Load Project labels and shared Projects folder.
+- MartLLM supports reference_video_urls and related field aliases; refresh live model schema before video-reference quotes and invalidate older schema caches.
+- Preserve the Windows media backend and existing spending protections; no new dependencies.
+- 60 offline tests passed on the cumulative test package. Maintainer confirmed the final MartLLM fix worked locally; comprehensive live model coverage is not certified.
+
+---
+
 # v0.7.2 Alpha — Media backend and UI stability
 
 - Default to Windows Media Foundation on Windows; provide manual FFmpeg and FFmpeg software-decoding launchers.

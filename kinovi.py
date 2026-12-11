@@ -133,18 +133,44 @@ def reference_field(schema, kind, role):
         prefix=kind.lower();names=[prefix+'Urls','reference'+kind+'Urls',prefix+'_urls','reference_'+prefix+'_urls',prefix+'Url',prefix+'_url','uploadedUrls','urls']
     return next((k for k in names if k in props and props[k].get('type') in ('array','string')),None)
 
-def build_inputs(schema,values,prompt,refs,upload):
+# The combined HappyWan MCP route requires a mode even when its projected
+# JSON Schema marks it optional (confirmed by create_task invalid_params).
+# Dedicated routes and unrelated models are intentionally unchanged.
+HAPPYWAN_COMBINED = 'happywan-video-generation'
+
+def apply_model_mode(model_id, schema, inputs, refs):
+    if model_id != HAPPYWAN_COMBINED:
+        return
+    keyframes = [r for r in refs if r[1] in ('First frame', 'Last frame')]
+    references = [r for r in refs if r[1] not in ('First frame', 'Last frame')]
+    if keyframes and references:
+        raise ValueError('HappyWan: choose either first/last frames or ordinary references, not both.')
+    if any(kind != 'Image' for kind, _, _ in keyframes):
+        raise ValueError('HappyWan: first/last frames must be images.')
+    if len({role for _, role, _ in keyframes}) != len(keyframes):
+        raise ValueError('HappyWan: choose at most one first frame and one last frame.')
+    mode = 'keyframe' if keyframes else 'reference'
+    prop = schema.get('properties', {}).get('mode')
+    if prop is not None and not jsonschema.Draft7Validator(prop).is_valid(mode):
+        raise ValueError(f'HappyWan: the live contract does not support {mode} mode. Choose a dedicated model.')
+    if prop is None and schema.get('additionalProperties') is False:
+        raise ValueError('HappyWan: the live contract omits its required mode field. Refresh models or choose a dedicated route.')
+    inputs['mode'] = mode
+
+
+def build_inputs(schema,values,prompt,refs,upload,model_id=None):
     if not isinstance(schema,dict) or schema.get('type')!='object':raise ValueError('No usable JSON Schema for this model')
     props=schema.get('properties',{})
     inputs={k:v for k,v in values.items() if v is not None and k in props}
     for k,p in props.items():
         if 'const' in p: inputs[k]=p['const']
+    apply_model_mode(model_id,schema,inputs,refs)
     if 'prompt' in props:inputs['prompt']=prompt
     elif prompt.strip():raise ValueError('This model has no prompt field; enter text in its specific model settings instead.')
     mapped={}
     for kind,role,path in refs:
         k=reference_field(schema,kind,role)
-        if not k:raise ValueError(f'{kind} / {role} is not mapped by this model schema. Use an explicit URL field in Model settings or remove the reference.')
+        if not k:raise ValueError(f'{kind} / {role} is not mapped by this model schema. Choose a compatible model or remove the reference.')
         if not Path(path).is_file():raise ValueError('Missing reference: '+Path(path).name)
         if k in inputs and inputs[k] not in ([], ''):raise ValueError(f'Reference field {k} already contains manual input; clear it first.')
         mapped.setdefault(k,[]).append(path)

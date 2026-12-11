@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.7.2 Alpha · AI Creative Workspace for Windows**
+**v0.7.3 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -14,7 +14,19 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
 
-## What's new in v0.7.2 Alpha
+## What's new in v0.7.3 Alpha
+
+- Simplified Kinovi model settings with automatic reference URLs and optional seed controls.
+- Model-specific duration dropdowns; a Studio-wide duration preference starts at 10 seconds and persists across providers and restarts. Unsupported values fall back without changing the preference.
+- Prefer 9:16, lowest advertised resolution and enabled audio where supported.
+- Video reference thumbnails show actual source duration without changing output duration.
+- Automatically select HappyWan combined-route mode from reference roles.
+- Save Project and Load Project labels and shared Projects folder.
+- MartLLM supports reference_video_urls and related field aliases; refresh live model schema before video-reference quotes and invalidate older schema caches.
+- Preserve the Windows media backend and existing spending protections; no new dependencies.
+- 60 offline tests passed on the cumulative test package. Maintainer confirmed the final MartLLM fix worked locally; comprehensive live model coverage is not certified.
+
+## Previous release: v0.7.2 Alpha
 
 - Windows Media Foundation is the default playback backend on Windows, addressing audio startup delays and freezes observed with FFmpeg on the maintainer's PC.
 - Loading, buffering and playback error indicators.
@@ -47,7 +59,7 @@ See the [Kinovi setup and test guide](KINOVI-TEST.md) for detailed instructions 
 
 ### Existing installation
 
-Close Studio and back up your installation. Extract the updated application files over the existing Studio folder and run `Start.bat`. Preserve `.venv`, `settings.json`, `Library`, `Projects` and `Output`. The v0.7.2 update requires no new dependencies.
+Close Studio and back up your installation. Extract the updated application files over the existing Studio folder and run `Start.bat`. Preserve `.venv`, `settings.json`, `Library`, `Projects` and `Output`. The v0.7.3 update requires no new dependencies.
 
 ## Getting started
 
@@ -83,6 +95,6 @@ Open **User guide** in Studio or run `Open-User-Guide.bat` for the offline illus
 
 ## Development and Alpha status
 
-Public Alpha; direct commits to `main`. The v0.7.2 media backend update was accepted after local Windows user testing. Compatibility with all codecs and Windows systems is not guaranteed. Five offline mocked Kinovi adapter tests passed and Python modules compiled during the build. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
+Public Alpha; direct commits to `main`. The v0.7.3 cumulative update was accepted after local Windows user testing. The v0.7.2 media backend is retained. Compatibility with all codecs and Windows systems is not guaranteed. Five offline mocked Kinovi adapter tests passed and Python modules compiled during the build. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
 
 Keep credentials, local settings, generated media and caches out of version control. Store API keys locally using Studio's provider-specific credential storage.
