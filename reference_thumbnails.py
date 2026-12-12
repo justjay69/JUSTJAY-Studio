@@ -1,4 +1,4 @@
-"""Local video reference previews. No Qt player or provider calls required."""
+"""Local video and audio reference previews. No Qt player or provider calls required."""
 import math
 import re
 import subprocess
@@ -35,11 +35,30 @@ def read_video_reference(key):
         data, stderr = b'', exc.stderr or b''
     except (OSError, RuntimeError, ValueError):
         return b'', None
+    return (data if data.startswith(b'\x89PNG\r\n\x1a\n') else b''), _duration_from_stderr(stderr)
+
+
+def _duration_from_stderr(stderr):
     match = re.search(rb'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)', stderr)
-    duration = None
-    if match:
-        h, m, s = map(float, match.groups())
-        duration = h*3600 + m*60 + s
-        if duration <= 0 or not math.isfinite(duration):
-            duration = None
-    return (data if data.startswith(b'\x89PNG\r\n\x1a\n') else b''), duration
+    if not match:
+        return None
+    h, m, s = map(float, match.groups())
+    duration = h*3600 + m*60 + s
+    return duration if duration > 0 and math.isfinite(duration) else None
+
+
+def read_audio_reference(key):
+    """Probe audio metadata only, retaining the same result shape as video previews."""
+    try:
+        result = subprocess.run(
+            [ffmpeg(), '-hide_banner', '-nostdin', '-i', key[0]],
+            capture_output=True, timeout=12, check=False,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        stderr = result.stderr
+    except subprocess.TimeoutExpired as exc:
+        stderr = exc.stderr or b''
+    except (OSError, RuntimeError, ValueError):
+        return b'', None
+    if not re.search(rb'Stream .*Audio:', stderr):
+        return b'', None
+    return b'', _duration_from_stderr(stderr)

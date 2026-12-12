@@ -1,0 +1,8 @@
+JUSTJAY Studio v0.7.3 Alpha - Audio reference duration test
+
+Close Studio and extract all files into the existing v0.7.3 installation.
+Audio references now receive the same local duration overlay as video references.
+Uses the existing FFmpeg helper, worker pool and cache. No new dependencies.
+No generation duration, API, upload or playback changes.
+Unknown lengths display an em dash. Audio metadata duration may be approximate for some formats.
+Windows GUI testing remains outstanding.

@@ -19,7 +19,7 @@ from vivix import Vivix, MODELS as VIVIX_MODELS, SERVICE as VIVIX_SERVICE
 from export_media import export_name, copy_media
 from optimization import prepare_image
 from thumbnails import VideoThumbnails
-from reference_thumbnails import reference_key, duration_label, read_video_reference
+from reference_thumbnails import reference_key, duration_label, read_video_reference, read_audio_reference
 from concurrent.futures import ThreadPoolExecutor
 from workspace import Library, write_json, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
 from urllib.parse import quote, urlparse, urljoin
@@ -1474,22 +1474,24 @@ class Window(QMainWindow, KinoviUI):
                 if k=="Image" and p.stat().st_size>10000000:self.note("Oversized image archived; upload copy will be optimized during validation.")
             except Exception as e:self.note(e)
         self.render_refs();self.invalidate()
-    def reference_video_icon(self,item,p):
+    def reference_media_icon(self,item,p,kind):
         # Keep generation duration untouched: this is the reference file's metadata only.
-        try:key=reference_key(p)
+        try:key=reference_key(p)+(kind,)
         except OSError:return
         item.setData(Qt.UserRole,key)
+        fallback=QStyle.SP_MediaVolume if kind=='Audio' else QStyle.SP_MediaPlay
+        reading='\nReading '+kind.lower()+' duration…'
         if key not in self.reference_preview_cache:
-            item.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay))
-            item.setToolTip(item.toolTip()+'\nReading video duration…')
+            item.setIcon(self.style().standardIcon(fallback))
+            item.setToolTip(item.toolTip()+reading)
             if key not in self.reference_preview_pending:
-                self.reference_preview_pending[key]=self.reference_preview_pool.submit(read_video_reference,key)
+                self.reference_preview_pending[key]=self.reference_preview_pool.submit(read_audio_reference if kind=='Audio' else read_video_reference,key)
             if not self.reference_preview_timer.isActive():self.reference_preview_timer.start()
             return
         data,duration=self.reference_preview_cache[key]
         size=self.list.iconSize();pix=QPixmap(size);pix.fill(QColor('#202331'))
         img=QPixmap();img.loadFromData(data)
-        if img.isNull():img=self.style().standardIcon(QStyle.SP_MediaPlay).pixmap(size)
+        if img.isNull():img=self.style().standardIcon(fallback).pixmap(size)
         img=img.scaled(size,Qt.KeepAspectRatio,Qt.SmoothTransformation)
         painter=QPainter(pix)
         try:
@@ -1500,7 +1502,7 @@ class Window(QMainWindow, KinoviUI):
             painter.drawText(pix.width()-width+3,pix.height()-4,label)
         finally:painter.end()
         item.setIcon(QIcon(pix))
-        item.setToolTip(item.toolTip().split('\nReading video duration…')[0]+'\nDuration: '+(duration_label(duration) if duration is not None else 'Unavailable'))
+        item.setToolTip(item.toolTip().split(reading)[0]+'\nDuration: '+(duration_label(duration) if duration is not None else 'Unavailable'))
     def poll_reference_previews(self):
         for key,future in list(self.reference_preview_pending.items()):
             if not future.done():continue
@@ -1511,7 +1513,7 @@ class Window(QMainWindow, KinoviUI):
             for row in range(self.list.count()):
                 item=self.list.item(row)
                 if tuple(item.data(Qt.UserRole) or ())==key:
-                    self.reference_video_icon(item,Path(key[0]))
+                    self.reference_media_icon(item,Path(key[0]),key[3])
         while len(self.reference_preview_cache)>128:self.reference_preview_cache.pop(next(iter(self.reference_preview_cache)))
         if not self.reference_preview_pending:self.reference_preview_timer.stop()
     def render_refs(self):
@@ -1527,9 +1529,8 @@ class Window(QMainWindow, KinoviUI):
                         if size.isValid():reader.setScaledSize(size.scaled(QSize(136,84),Qt.KeepAspectRatio))
                         img=reader.read()
                         if not img.isNull():item.setIcon(QIcon(QPixmap.fromImage(img)))
-                    elif k!='Video':item.setIcon(self.style().standardIcon(QStyle.SP_MediaVolume))
                     item.setToolTip(item.text()+'\n'+str(p));item.setText(tag+' · '+role)
-                    if k=='Video':self.reference_video_icon(item,p)
+                    if k in ('Video','Audio'):self.reference_media_icon(item,p,k)
             else:
                 item=self.list.item(self.list.count()-1);item.setText(item.text()+'  |  MISSING');item.setForeground(QColor('#ff7777'));item.setToolTip(str(p))
         # Cancel queued work for references that were removed before decoding started.
