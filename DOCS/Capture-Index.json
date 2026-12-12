@@ -1,0 +1,25 @@
+{
+  "version": "v0.7.3",
+  "mode": "offline demo; synthetic model contracts; no real quotes or playback certification",
+  "files": [
+    "01-MartLLM-workspace.png",
+    "02-model-filters.png",
+    "03-video-audio-reference-badges.png",
+    "04-model-settings.png",
+    "05-expanded-prompt.png",
+    "06-filename-options.png",
+    "07-MartLLM-model-info.png",
+    "08-Vivix-workspace.png",
+    "09-Kinovi-workspace.png",
+    "10-Kinovi-simplified-settings.png",
+    "17-duration-dropdown.png",
+    "18-Kinovi-optional-seed.png",
+    "11-Kinovi-model-info.png",
+    "12-media-library.png",
+    "13-generation-history.png",
+    "14-continuation-video-tail.png",
+    "15-continuation-final-frame.png",
+    "16-output-preview.png",
+    "19-technical-log.png"
+  ]
+}

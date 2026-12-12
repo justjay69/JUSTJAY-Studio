@@ -1,9 +1,12 @@
 # JUSTJAY Studio documentation
 
-v0.6.9 Alpha
+**v0.7.3 Alpha**
 
-- [Interactive guide](User-Guide.html)
-- [Visual manual](User-Manual.pdf)
-- [Quick start](Quick-Start.pdf)
+- [Interactive offline user guide](User-Guide.html)
+- [Full illustrated user manual (PDF)](User-Manual.pdf)
+- [Quick start (PDF)](Quick-Start.pdf)
+- [Kinovi setup and limitations](../KINOVI-TEST.md)
 
-Offline demonstration captures use illustrative data. Video preview capture is black; live playback is not verified.
+The guides describe the current three-provider workflow, persistent duration, references, live validation, projects, playback and continuation. Audio duration badges are included in the published v0.7.3 update.
+
+All screenshots are fresh v0.7.3 offline demonstration captures supplied by the maintainer. They use synthetic model contracts and illustrative values, not live quotes or playback certification. Audio badges are included in the published update.
