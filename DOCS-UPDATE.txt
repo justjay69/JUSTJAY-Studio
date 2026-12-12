@@ -1,0 +1,5 @@
+JUSTJAY Studio v0.7.3 Alpha — illustrated documentation refresh
+
+Extract into the existing Studio installation. The User guide button opens DOCS/User-Guide.html. The PDF manual and quick start are also under DOCS.
+
+All 19 supplied offline captures are included in DOCS/Images with descriptive filenames. Older files may remain in an existing installation; the new guide uses only current captures. Audio duration badges are included in the published v0.7.3 update. No application code is included or changed.

@@ -10,32 +10,21 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 | --- | --- | --- |
 | MartLLM | Dynamic image and video catalog | Live price validation and spending protection |
 | Vivix AI | W1.2, Auto, Fast and Ultra Fast | Local credit and USD estimates; direct generation |
-| Kinovi AI (new in v0.7.0) | Live, paginated model catalog, including MAGI2 and MiniMax when available | Live credit estimates, submission credit ceiling, task polling and downloads |
+| Kinovi AI | Live, paginated model catalog, including MAGI2 and MiniMax when available | Live credit estimates, submission credit ceiling, task polling and downloads |
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
 
 ## What's new in v0.7.3 Alpha
 
-- Simplified Kinovi model settings with automatic reference URLs and optional seed controls.
-- Model-specific duration dropdowns; a Studio-wide duration preference starts at 10 seconds and persists across providers and restarts. Unsupported values fall back without changing the preference.
-- Prefer 9:16, lowest advertised resolution and enabled audio where supported.
+- Simplified Kinovi creative controls and automatic reference URL handling.
+- Model-specific duration dropdowns; the shared duration preference starts at 10 seconds and persists across providers and restarts. Unsupported values fall back without overwriting that preference.
+- Prefer 9:16, lowest supported resolution and enabled audio where supported. Vivix audio is provider-managed.
 - Video and audio reference thumbnails show source duration without changing output duration.
-- Automatically select HappyWan combined-route mode from reference roles.
-- Save Project and Load Project labels and shared Projects folder.
-- MartLLM supports reference_video_urls and related field aliases; refresh live model schema before video-reference quotes and invalidate older schema caches.
-- Preserve the Windows media backend and existing spending protections; no new dependencies.
-- 60 offline tests passed on the cumulative test package. Maintainer confirmed the final MartLLM fix worked locally; comprehensive live model coverage is not certified.
-
-## Previous release: v0.7.2 Alpha
-
-- Windows Media Foundation is the default playback backend on Windows, addressing audio startup delays and freezes observed with FFmpeg on the maintainer's PC.
-- Loading, buffering and playback error indicators.
-- Optional FFmpeg fallback: close Studio and run `Start-FFmpeg.bat`; `Start-Software.bat` disables FFmpeg hardware decoding.
-- Fixed unwanted I-beam cursors outside text fields.
-- Clear Prompt button with undo support and timestamped, deduplicated generation status logs.
-- No new dependencies or changes to the three provider integrations.
-
-See [v0.7.2 update notes](UPDATE-0.7.2.txt) for more details.
+- Automatic HappyWan combined-route mode selection from reference roles.
+- Save Project and Load Project share the Projects folder.
+- MartLLM recognizes reference_video_urls and refreshes the selected model's live schema before video-reference validation.
+- Windows native playback, loading/buffering indicators, manual FFmpeg fallback, cursor correction, Clear Prompt with undo and deduplicated timestamped generation logs are retained from v0.7.2.
+- No new dependencies. Existing provider spending protections are retained.
 
 ## Kinovi integration (v0.7.0 Alpha)
 
@@ -84,17 +73,17 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 
 ## Documentation
 
-- [Kinovi AI — v0.7.0 Alpha setup and test guide](KINOVI-TEST.md)
+- [Kinovi AI — setup and limitations](KINOVI-TEST.md)
 - [Illustrated documentation index](DOCS/README.md)
 - [Interactive user guide](DOCS/User-Guide.html)
 - [Visual manual (PDF)](DOCS/User-Manual.pdf)
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The existing illustrated guides cover v0.6.9; use the Kinovi guide for the new v0.7.0 workflow.
+Open **User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The written guides now cover v0.7.3; illustrations use fresh v0.7.3 offline demonstration captures, including audio duration badges.
 
 ## Development and Alpha status
 
-Public Alpha; direct commits to `main`. The v0.7.3 cumulative update was accepted after local Windows user testing. The v0.7.2 media backend is retained. Compatibility with all codecs and Windows systems is not guaranteed. Five offline mocked Kinovi adapter tests passed and Python modules compiled during the build. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
+Public Alpha; direct commits to `main`. The v0.7.3 cumulative release was accepted after local user testing, including the final MartLLM reference fix. The v0.7.2 media backend is retained. 60 offline tests passed on the cumulative release test package. The audio duration update is published on GitHub and was confirmed visible in the supplied offline Windows captures. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
 
 Keep credentials, local settings, generated media and caches out of version control. Store API keys locally using Studio's provider-specific credential storage.

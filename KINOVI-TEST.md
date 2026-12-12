@@ -1,20 +1,24 @@
-# JUSTJAY Studio v0.7.0 Alpha — Kinovi test update
+# Kinovi AI — v0.7.3 Alpha setup and limitations
 
-## Install (existing v0.6.9)
-1. Close Studio. Back up studio.py in your existing installation (e.g. studio-v069.bak).
-2. Extract this ZIP directly into C:\JUSTJAY-Studio, replacing studio.py. Leave .venv, settings.json, Docs, Library, Projects and Output untouched.
-3. Run your existing Start.bat. No new dependencies are required.
-4. Choose Kinovi AI in the provider selector, click API key and enter your Kinovi API key locally. Refresh models. The app requests the complete paginated live API catalog. It does not hardcode MAGI2, MiniMax or other models.
-5. Open Filters to search for MAGI2 or MiniMax and choose a model. Model info shows the returned schema and price variants. Compare prices currently shows raw catalog JSON, not a normalized comparison table.
-6. First try a small text-to-image request. Validate live credits first (no generation fee), then review the displayed estimated credits and whole-credit submission ceiling. Click Generate and confirm the paid request only if you accept it. For usage-priced tasks, final reconciliation may exceed the submission amount.
-7. Add local references when supported by a model's published URL fields. Quote validation asks before transferring files to Kinovi temporary storage. Model-specific fields are editable; arrays/objects/numbers use JSON syntax. Unmapped reference roles, invalid schemas or inputs prevent submission. Some models may require explicit manual URL fields or model-specific modes. Uploaded links expire after seven days; revalidate a restored project.
-8. Outputs and task IDs are stored in the existing Output folder and Library. Resume job opens an interrupted manifest; never submit again blindly if no task ID was recorded after a network failure. Stop waiting does not cancel the provider task.
+## Connect and choose a model
 
-## Test scope
-- Existing MartLLM and Vivix routes are retained; new Kinovi routes use a separate credential and MCP endpoint. Full live model discovery, schema-driven settings, credit estimate, submit cap, polling, download, history, project restoration, recovery are implemented for testing.
-- Existing illustrated documentation remains v0.6.9. This file documents the new Alpha.
-- Announced/non-routable models are not included by Kinovi's live list_models endpoint. Unconvertible model schemas remain visible but cannot be submitted. Advanced model-specific media roles are not exhaustively mapped.
-- Five offline mocked adapter tests passed; all Python modules compiled. No authenticated requests, paid jobs, Windows/PySide6 GUI test or GitHub commit were performed. Actual catalog fields, optional schema variants, media compatibility and end-to-end job recovery still require live testing. The test uses the documented MCP beta API and may need adjustments if provider response shapes differ.
-- To roll back, close Studio, restore your backed-up studio.py, remove kinovi.py and kinovi_ui.py if desired. If the saved provider was Kinovi, select MartLLM or Vivix after restarting; existing keys and files are retained.
+1. Install or update Studio, then launch Start.bat. Select Kinovi AI and enter your own API key via API key. Credentials stay in local credential storage.
+2. Refresh models and balance. The catalog is paginated and loaded live, not hardcoded. Search using Filters. Model info shows the returned contract; Compare prices currently displays raw catalog JSON.
+3. Select a model. Studio shows supported creative settings, optional seed under Settings, and required unresolved parameters. Optional internal fields are left to provider defaults. Reference URL fields are not exposed.
+4. The shared duration preference begins at 10s and persists when manually changed. Preferred aspect ratio is 9:16; resolution defaults to the lowest advertised option; selectable audio defaults to on. Model compatibility and restored settings take precedence.
 
-Official documentation: https://kinovi.ai/docs/mcp and https://kinovi.ai/docs/api
+## Reference generation
+
+Add local files through the Omni References pane and insert tags into your prompt. Set First frame or Last frame roles only for models that support them. Studio maps advertised fields automatically and checks the full schema. For happywan-video-generation, ordinary references select reference mode and explicit first/last-frame roles select keyframe mode. Ambiguous mappings and conflicting roles are rejected. Choose a dedicated keyframe route if needed. No manual URL field is available in the simplified interface.
+
+## Validate and submit
+
+Click Validate live credits before Generate. If references are loaded, approve the upload to temporary storage; validation is not a paid generation. Temporary links expire after seven days. Review the estimated credits and whole-credit submission ceiling. Usage-based final charges may differ. Confirm the paid generation only if acceptable. Quotes expire after five minutes; revalidate after changes or restoring a project.
+
+Studio records task IDs and downloads results to the configured Output folder. Stop waiting does not cancel a remote task. Resume job uses a recorded interrupted task; if no task ID was recorded after a failure, check the provider dashboard before submitting again.
+
+## Limitations and troubleshooting
+
+Kinovi uses a beta API. Available models, schema projections, reference types and roles vary. Unsupported or ambiguous contracts may need a model-specific fix; Studio does not guess unknown URL mappings. Older saved projects may report settings that have been hidden or changed. Review the Technical log and Model info before reporting errors. Include the model ID, task ID if present, version and redacted error text; never share credentials or temporary upload URLs.
+
+See [full user guide](DOCS/User-Guide.html) and [quick start](DOCS/Quick-Start.pdf). Official provider documentation: https://kinovi.ai/docs/mcp and https://kinovi.ai/docs/api.
