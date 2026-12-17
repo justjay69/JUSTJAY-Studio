@@ -54,11 +54,25 @@ def setup(o,l,mr):
     o.browse_button.setStyleSheet('QPushButton#changeModel {text-align:left;background:#27213f;border:1px solid #695397;color:#f0eaff;font-size:14px;font-weight:600;padding:9px 12px;} QPushButton#changeModel:hover {background:#33285a;border-color:#af92ff;}')
     mr.insertWidget(0,o.browse_button,1)
     o.browse_button.show()
+    # Favorites are local to Studio and available even on Vivix.
+    if o.star in o.provider_widgets:
+        o.provider_widgets.remove(o.star)
+    o.star.show()
+    o.star.setCursor(Qt.PointingHandCursor)
+    o.star.setCheckable(True)
     o.star.setFixedSize(42,42)
-    o.star.setStyleSheet('font-size:18px;padding:0;')
+    o.star.setStyleSheet('QPushButton {font-size:20px;padding:0;} QPushButton:checked {color:#ffd477;background:#352d42;border-color:#90714a;}')
     o.info.setStyleSheet('color:#aca9c4;padding:0;font-size:12px;')
     def sync():
         m=o.model.currentData() or {}
+        mid=m.get('id')
+        starred=mid in o.cfg.get('favorites',[])
+        o.star.setEnabled(bool(mid))
+        o.star.setChecked(starred)
+        o.star.setText('★' if starred else '☆')
+        action=('Remove from favorites' if starred else 'Add to favorites') if mid else 'Choose a model first'
+        o.star.setToolTip(action)
+        o.star.setAccessibleName(action)
         title=str(m.get('display_name') or m.get('id') or 'Choose a model')
         if o.provider=='mart' and m:
             title=str(o.model_cache.get(m['id'],{}).get('display_name') or title)
@@ -72,6 +86,9 @@ def setup(o,l,mr):
     timer.setSingleShot(True)
     timer.timeout.connect(sync)
     o.picker_sync=lambda *_:timer.start(0)
+    o.star.clicked.connect(sync)
+    # The modal picker may change favorites even when dismissed without selection.
+    o.browse_button.clicked.connect(sync)
     o.model.currentIndexChanged.connect(o.picker_sync)
     o.provider_select.currentIndexChanged.connect(o.picker_sync)
     for sig in (o.model.model().rowsInserted,o.model.model().rowsRemoved,o.model.model().modelReset):
