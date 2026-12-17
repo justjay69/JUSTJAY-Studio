@@ -412,7 +412,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.1 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.2 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -475,6 +475,15 @@ class Window(QMainWindow, KinoviUI):
         preview_header=QHBoxLayout();r.addLayout(preview_header)
         self.filename=QLabel('No output yet');self.filename.setWordWrap(True);preview_header.addWidget(self.filename,1)
         self.preview_status=QLabel('');self.preview_status.setStyleSheet('color:#b8a4ff;');self.preview_status.setCursor(Qt.ArrowCursor);preview_header.addWidget(self.preview_status)
+        self.clear_view=QPushButton('Clear preview')
+        self.clear_view.setToolTip('Unload this preview and keep the file')
+        self.clear_view.clicked.connect(self.clear_preview)
+        self.delete_view=QPushButton('Delete…')
+        self.delete_view.clicked.connect(self.trash_preview)
+        self.delete_view.setStyleSheet('color:#ffacb5')
+        for button in (self.clear_view,self.delete_view):
+            button.setEnabled(False)
+            preview_header.addWidget(button)
         self.preview_starting=False
         self.stack=QStackedWidget();self.stack.setMinimumHeight(180);r.addWidget(self.stack,1)
         self.picture=workbench.Screen('Your creations appear here');self.picture.setAlignment(Qt.AlignCenter);self.picture.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored);self.stack.addWidget(self.picture)
@@ -1768,6 +1777,26 @@ class Window(QMainWindow, KinoviUI):
         self.expected_audio=expected_audio;self.inspected_source=None
         self.preview_starting=False;self.preview_status.clear();self.preview_status.setToolTip('')
         self.last=Path(p).resolve();self.player.stop();self.player.setSource(QUrl());self.filename.setText(self.last.name)
+        self.clear_view.setEnabled(True)
+        self.preview_identity=self.file_identity(self.last)
+        if self.preview_identity is None:
+            self.original=QPixmap()
+            self.picture.setText('File missing or unavailable')
+            self.stack.setCurrentWidget(self.picture)
+            self.preview_status.setText('File unavailable')
+            self.filename.setToolTip(str(self.last))
+            self.seek.setRange(0,0)
+            self.clock.setText('0:00 / 0:00')
+            for button in self.preview_buttons.values():button.setEnabled(False)
+            indexed=any(a.get('file') and self.library.path(a).resolve()==self.last and not a.get('trashed') for a in self.library.items)
+            self.delete_view.setText('Remove entry…')
+            self.delete_view.setToolTip('Move the library entry to Library Trash')
+            self.delete_view.setEnabled(indexed)
+            return
+        self.filename.setToolTip(str(self.last))
+        self.delete_view.setText('Delete…')
+        self.delete_view.setEnabled(True)
+        self.delete_view.setToolTip('Move to trash after confirmation')
         self.preview_buttons['Download / Save As'].setEnabled(self.last.is_file());self.preview_buttons['Open output'].setEnabled(True);self.preview_buttons['Full screen'].setEnabled(True);self.preview_buttons['Play / pause'].setEnabled(media_kind(self.last)!='Image')
         if media_kind(self.last)=='Image':
             self.stack.setCurrentWidget(self.picture);self.original=QPixmap(str(self.last));self.picture.clear()
@@ -1818,6 +1847,81 @@ class Window(QMainWindow, KinoviUI):
         message=f'Saved {done} file(s) to {folder}. Skipped: {skipped}.'
         if errors:QMessageBox.warning(parent,'Download incomplete',message+'\n'+'\n'.join(errors))
         else:QMessageBox.information(parent,'Download',message)
+    @staticmethod
+    def file_identity(path):
+        try:
+            st=path.stat()
+            if path.is_file():return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns
+        except OSError:pass
+        return None
+
+    def clear_preview(self):
+        if hasattr(self,'last'):del self.last
+        self.preview_identity=None
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.preview_starting=False
+        self.inspected_source=None
+        self.expected_audio=False
+        self.original=QPixmap()
+        self.picture.setText('Your creations appear here')
+        self.stack.setCurrentWidget(self.picture)
+        self.filename.setText('No media loaded')
+        self.filename.setToolTip('')
+        self.delete_view.setText('Delete…')
+        self.preview_status.clear()
+        self.preview_status.setToolTip('')
+        self.seek.setRange(0,0)
+        self.clock.setText('0:00 / 0:00')
+        for b in (*self.preview_buttons.values(),self.clear_view,self.delete_view):
+            b.setEnabled(False)
+
+    def trash_preview(self):
+        from PySide6.QtCore import QFile
+        path=getattr(self,'last',None)
+        if not path:return
+        def blocked():
+            if self.jobs or self.active_job:return 'Wait for active jobs to finish.'
+            if any(Path(ref[2]).resolve()==path for ref in self.refs):
+                return 'Remove this file from References first.'
+            if self.file_identity(path)!=self.preview_identity or path.resolve()!=path:
+                return 'The file changed or is missing. Reopen it before deleting.'
+        def warn(reason):
+            QMessageBox.information(self,'Delete previewed media',reason)
+        reason=blocked()
+        if reason:return warn(reason)
+        items=[a for a in self.library.items if a.get('file') and self.library.path(a).resolve()==path]
+        if items:
+            if any(a.get('trashed') for a in items):return warn('Already in Library Trash.')
+            destination='Library Trash'
+        elif self.preview_identity is None:return warn('There is no library entry to remove.')
+        elif path.is_relative_to(Path(self.cfg.get('output',ROOT/'Output')).resolve()) and not path.is_relative_to(self.library.root.resolve()):
+            destination='the Recycle Bin'
+        else:return warn('This file is outside the managed outputs. Use Clear preview to unload it.')
+        prompt=QMessageBox(self)
+        prompt.setWindowTitle('Delete previewed media')
+        prompt.setTextFormat(Qt.PlainText)
+        prompt.setText(f'Move {path.name} to {destination}?')
+        prompt.setInformativeText(str(path)+'\n\nProject files and generation history will be kept.')
+        if self.preview_identity is None:
+            prompt.setText(f'Move the entry for {path.name} to Library Trash?')
+            prompt.setInformativeText('The file is unavailable. Only the library entry will change.')
+        prompt.setStandardButtons(QMessageBox.Yes|QMessageBox.Cancel)
+        prompt.setDefaultButton(QMessageBox.Cancel)
+        if prompt.exec()!=QMessageBox.Yes or getattr(self,'last',None)!=path:return
+        reason=blocked()
+        if reason:return warn(reason)
+        self.clear_preview()
+        try:
+            if items:self.library.set_trashed(items,True)
+            elif not QFile(str(path)).moveToTrash():
+                raise OSError('Could not move the file to the Recycle Bin. Close other players and try again.')
+        except Exception as error:
+            if path.is_file():self.show_media(path)
+            QMessageBox.warning(self,'Delete failed',str(error))
+            return
+        self.statusBar().showMessage('Moved '+path.name+' to '+destination,5000)
+
     def open_output(self):
         if hasattr(self,'last'):QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last)))
     def get_quote(self):

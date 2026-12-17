@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.8.1 Alpha · AI Creative Workspace for Windows**
+**v0.8.2 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -14,7 +14,13 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
 
-## Updates in v0.8.1 Alpha
+## Preview controls in v0.8.2 Alpha
+
+**Clear preview** unloads the current media and keeps the file. **Delete…** asks for confirmation before moving a library item to Library Trash or a generated output to the Windows Recycle Bin. Project files and generation history stay in place. Remove active references and wait for jobs to finish before deleting. External files can be unloaded.
+
+If a library file is missing, **Remove entry…** moves the entry to Library Trash. You can restore it from the Media Library. Restoring the entry does not recover a missing file.
+
+## Automatic updates since v0.8.1 Alpha
 
 Studio checks this public GitHub repository once shortly after launch. Use **Studio → Check for updates…** to check manually, or turn off **Check for updates on startup**. Checks require no provider key and send no project data. Background check failures are silent. A manual check reports connection problems.
 
