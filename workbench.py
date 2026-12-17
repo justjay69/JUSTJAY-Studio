@@ -75,7 +75,7 @@ QSplitter::handle {background:#0a0c14;}
 QSplitter::handle:hover {background:#584879;}
 """
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.8.0 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.8.1 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -141,7 +141,10 @@ def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle):
         top.insertWidget(1+i,b)
         b.show()
     top.insertWidget(3,menu('Project',['Save Project','Load Project','Open creation','Output folder']))
-    top.addWidget(menu('Studio',['Model info','Compare prices','Refresh models','Refresh balance','Vivix rates','API key','Open logs','User guide']))
+    studio_menu=menu('Studio',['Model info','Compare prices','Refresh models','Refresh balance','Vivix rates','API key','Open logs','User guide'])
+    top.addWidget(studio_menu)
+    import studio_updates
+    studio_updates.attach(o,studio_menu.menu())
     o.balance.setStyleSheet('color:#7ddcc7;font-weight:600;')
     o.balance.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Preferred)
     o.balance.setWordWrap(True)

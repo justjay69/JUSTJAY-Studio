@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.8.0 Alpha · AI Creative Workspace for Windows**
+**v0.8.1 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -13,6 +13,16 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 | Kinovi AI | Live, paginated model catalog, including MAGI2 and MiniMax when available | Live credit estimates, submission credit ceiling, task polling and downloads |
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
+
+## Updates in v0.8.1 Alpha
+
+Studio checks this public GitHub repository once shortly after launch. Use **Studio → Check for updates…** to check manually, or turn off **Check for updates on startup**. Checks require no provider key and send no project data. Background check failures are silent. A manual check reports connection problems.
+
+Save your project and close other Studio instances before choosing **Update and restart**. Choose **Later** to keep working. Updates replace only listed application modules and the release manifest. Previous copies go in dated folders under `UpdateBackups`. To restore a backup, close Studio and copy its contents back into the application directory. Existing settings, media, projects and virtual environment stay in place. Earlier versions need a one-time manual upgrade.
+
+### Publishing updates
+
+For compatible releases, bump VERSION in studio_updates.py and the window titles, then run `python tools/build_update.py "Release notes"` from a clean checkout. Commit studio-update.json alongside the exact module files on main. The client fetches files from one pinned commit and checks their SHA-256 hashes after normalizing CRLF. This trusts the GitHub repository and HTTPS. New dependencies or changes to the module list require a full installer and a new manifest format. Routine commits without a version bump do not prompt users.
 
 ## What's new in v0.8.0 Alpha
 

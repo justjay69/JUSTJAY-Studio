@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "version": "0.8.1",
+  "notes": "Startup update checks, manual checks and verified in-app updates with backups.",
+  "files": {
+    "alpha_ui.py": "15db7aa24f94e33960e813c68ad0b9daec2533573f6e79926a28a8d5ce96a269",
+    "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
+    "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
+    "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
+    "export_media.py": "e72aead3d07634743ca35f02083dc622ef805bd3d823a5ae683f39111884a311",
+    "kinovi.py": "cde2c48c706c3a7860a7d76774f2897a95ec6cfcdd45725189e4f36fcad4634e",
+    "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
+    "kinovi_ui.py": "f5e6c2265d7e1a5ada72b17eaebb5d5fe5ab090543bba7046507596b39947920",
+    "modern_ui.py": "a558986cc632bf33c036abe9ffe95355d453e89090db1447fd0f7e3848365fb2",
+    "optimization.py": "75e142be53d515a33f5c5cd60e4b9938125400d883ef3d1e0aa864c07d684a3d",
+    "picker.py": "8285a5f0ff4b598cf5af8b9109dbae7c434a565331957bef7eccf5f5bc0260a9",
+    "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
+    "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
+    "studio.py": "62a90ee2a4aed63f64c92f9e5fd3d20f67fb579c002541db5497bf193934c6b1",
+    "studio_caption.py": "1dc200f552988c2e4d7bf017da19d339d59ead1993fd8ba31788c1c330642e8b",
+    "studio_updates.py": "6e86ba13df912407bd2745f4f6bc64399b4b60b20b55c71a9ffc6c9112d14d39",
+    "thumbnails.py": "4ceb52b6ba1aa8f4a5a4440ffb89abd97b5660b64551f3f2ef03c1e867c0d83e",
+    "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
+    "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
+    "workbench.py": "081ff1082a760375d8cc2036971b9b2a130b73f1461f72bbe1eb23ab06d584d0",
+    "workspace.py": "33ed1264bfb30e7190060ee7446b87c204e1d213f6a43cdd7bf2b8632d59002e"
+  }
+}
