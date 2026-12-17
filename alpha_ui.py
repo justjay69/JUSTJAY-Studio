@@ -1,0 +1,386 @@
+"""Studio model picker, theme and library inspector."""
+from picker import prices
+from PySide6.QtWidgets import QCheckBox,QScrollArea,QWidget
+from PySide6.QtCore import Qt, QSignalBlocker
+from PySide6.QtGui import QPixmap, QImageReader
+from PySide6.QtWidgets import (QApplication,QDialog,QLabel,QHBoxLayout,QVBoxLayout,
+    QLineEdit,QComboBox,QPushButton,QTreeWidget,QTreeWidgetItem,QHeaderView,
+    QAbstractItemView,QFrame,QMessageBox,QStyle)
+
+STYLE = """
+QWidget {background:#0c0e18; color:#eeeef8;}
+QDialog {background:#10121e;}
+QLabel,QCheckBox {background:transparent;}
+QLabel#sectionHeading {color:#baa8ff;font-weight:700;padding:4px 1px;}
+QFrame#inspector,QWidget#navigation {background:#141625;border:1px solid #2d3046;border-radius:13px;}
+QWidget#navigation QPushButton {background:transparent;border:1px solid transparent;padding:8px 6px;text-align:left;}
+QWidget#navigation QPushButton:hover {background:#292340;border:1px solid #655094;}
+QWidget#navigation QPushButton#libraryLink,QWidget#navigation QPushButton#action,QPushButton#action,QPushButton#generate {
+background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #6536ce,stop:1 #8651ed);
+border:1px solid #996af9;color:white;font-weight:bold;}
+QPushButton#action:hover,QPushButton#generate:hover {background:#905efa;}
+QPushButton#action:disabled,QPushButton#generate:disabled {background:#232436;color:#8b899d;border-color:#393849;}
+QPushButton {background:#1a1d2e;border-color:#353950;border-radius:7px;}
+QPushButton:hover {background:#292344;border-color:#835ed5;}
+QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QPlainTextEdit,QTextEdit,QListWidget,QTreeWidget {
+background:#141726;border:1px solid #30344b;border-radius:9px;selection-background-color:#503680;}
+QPlainTextEdit {padding:10px;background:#121422;border:1px solid #3f3859;font-size:14px;}
+QPlainTextEdit:focus,QLineEdit:focus,QComboBox:focus {border-color:#996dff;}
+QComboBox#activeModel {background:#201c35;border-color:#65509b;font-weight:bold;}
+QListWidget#categories::item,QTreeWidget::item {padding:8px 4px;border-radius:5px;}
+QListWidget#categories::item:selected,QTreeWidget::item:selected {background:#48317a;color:white;}
+QTreeWidget::item:hover {background:#332950;}
+QLabel#title {font-size:21px;font-weight:bold;color:#f3f2ff;}
+QLabel#muted {color:#a2a8bf;}
+QSplitter::handle {background:#1a1d2c;}
+QSplitter::handle:hover {background:#7150b0;}
+"""
+
+def label(text, name='muted'):
+    w=QLabel(text)
+    w.setTextFormat(Qt.PlainText)
+    w.setObjectName(name)
+    return w
+
+def install(o):
+    import studio_caption
+    studio_caption.install()
+    app=QApplication.instance()
+    app.setStyleSheet(app.styleSheet()+STYLE)
+    o.model.setObjectName('activeModel')
+    o.shell.heading.setText('STUDIO   /   0.8 α')
+    o.shell.heading.setStyleSheet('color:#ac8bff;font-weight:bold;padding:8px;')
+    o.shell.nav_scroll.setFixedWidth(207)
+    icons={'Media library':'DirOpenIcon','History':'FileDialogDetailedView',
+           'Save Project':'DialogSaveButton','Load Project':'DialogOpenButton',
+           'Open creation':'MediaPlay','Output folder':'DirIcon','User guide':'DialogHelpButton',
+           'Refresh models':'BrowserReload','Refresh balance':'BrowserReload'}
+    for b in o.shell.sidebar.findChildren(QPushButton):
+        if b.text() in icons:
+            b.setIcon(o.style().standardIcon(getattr(QStyle,'SP_'+icons[b.text()])))
+        if b.text()=='Media library':
+            b.setObjectName('libraryLink')
+    # Put discovery beside the provider, even with navigation collapsed.
+    o.shell.nav.removeWidget(o.browse_button)
+    o.shell.top.insertWidget(2,o.browse_button)
+    o.browse_button.show()
+    o.prompt.setPlaceholderText('Describe your scene, camera movement and dialogue…')
+    o.shell.top.setSpacing(10)
+
+def browse(o, vivix, model_type, rate, mode_of, audio_match):
+    d=QDialog(o)
+    d.setWindowTitle('JUSTJAY Studio  /  Models')
+    d.resize(min(1120,o.width()-30),min(680,o.height()-30))
+    layout=QVBoxLayout(d)
+    layout.setContentsMargins(22,20,22,18)
+    layout.setSpacing(14)
+    layout.addWidget(label('Choose a model','title'))
+    bar=QHBoxLayout()
+    layout.addLayout(bar)
+    search=QLineEdit()
+    search.setPlaceholderText('Search names, providers or model IDs')
+    bar.addWidget(search,1)
+    provider=QComboBox()
+    names={'mart':'MartLLM','vivix':'Vivix AI','kinovi':'Kinovi AI'}
+    for key,name in names.items():
+        provider.addItem(name,key)
+    provider.insertSeparator(provider.count())
+    provider.addItem('All loaded providers','')
+    provider.setCurrentIndex(provider.findData(o.provider))
+    bar.addWidget(provider)
+    kind=QComboBox()
+    kind.addItems(['All types','Video','Image','Favorites'])
+    current_id=(o.model.currentData() or {}).get('id')
+    if current_id and current_id in o.cfg.get('favorites',[]):
+        kind.setCurrentText('Favorites')
+    bar.addWidget(kind)
+    search.setMinimumHeight(38)
+    search.setClearButtonEnabled(True)
+    advanced=QPushButton('Filters')
+    advanced.setCheckable(True)
+    bar.addWidget(advanced)
+    filters=QWidget()
+    opts=QHBoxLayout(filters)
+    opts.setContentsMargins(0,0,0,0)
+    layout.addWidget(filters)
+    filters.hide()
+    advanced.toggled.connect(filters.setVisible)
+    mode,audio,sort=QComboBox(),QComboBox(),QComboBox()
+    for control,original in ((mode,o.mode),(audio,o.audio_filter),(sort,o.sort)):
+        control.addItems([original.itemText(i) for i in range(original.count())])
+        opts.addWidget(control)
+    hidden=QCheckBox('Show hidden')
+    hidden.setChecked(False)
+    opts.addWidget(hidden)
+    manage=QPushButton('Manage models')
+    opts.addWidget(manage)
+    manage.clicked.connect(lambda:(o.manage_models(),fill()))
+    manage.setToolTip('Hide or restore models for the active workspace provider')
+    manage.setEnabled(o.provider!='vivix')
+    body=QHBoxLayout()
+    layout.addLayout(body,1)
+    listing=QTreeWidget()
+    listing.setRootIsDecorated(False)
+    listing.setHeaderLabels(['Model','Provider','Type','Rate','★'])
+    listing.header().moveSection(4,0)
+    listing.header().setSectionResizeMode(4,QHeaderView.Fixed)
+    listing.setColumnWidth(4,40)
+    listing.header().setStretchLastSection(False)
+    listing.header().setSectionResizeMode(0,QHeaderView.Stretch)
+    for col in (1,2,3):listing.header().setSectionResizeMode(col,QHeaderView.ResizeToContents)
+    listing.setSelectionMode(QAbstractItemView.SingleSelection)
+    body.addWidget(listing,1)
+    side=QFrame()
+    side.setObjectName('inspector')
+    side.setFixedWidth(255)
+    panel=QVBoxLayout(side)
+    panel.setContentsMargins(16,18,16,18)
+    body.addWidget(side)
+    source=label('')
+    name=label('','title')
+    info=label('')
+    for w in (source,name):
+        w.setWordWrap(True)
+        panel.addWidget(w)
+    scroll=QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.NoFrame)
+    info.setWordWrap(True)
+    info.setAlignment(Qt.AlignTop|Qt.AlignLeft)
+    info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    scroll.setWidget(info)
+    panel.addWidget(scroll,1)
+    favorite_button=QPushButton()
+    favorite_button.setObjectName('favoriteToggle')
+    favorite_button.setCursor(Qt.PointingHandCursor)
+    panel.addWidget(favorite_button)
+    choose=QPushButton('Select model')
+    choose.setObjectName('action')
+    panel.addWidget(choose)
+    footer=label('')
+    footer.setWordWrap(True)
+    layout.addWidget(footer)
+    def catalog():
+        rows={'mart':o.mart_models,'kinovi':o.kinovi_models,
+              'vivix':[dict(id=k,display_name=v,type='video') for k,v in vivix.items()]}
+        rows[o.provider]=o.models
+        return rows
+    def details():
+        item=listing.currentItem()
+        choose.setEnabled(bool(item))
+        favorite_button.setVisible(bool(item))
+        if not item:
+            source.setText('')
+            name.setText('No matches' if o.models or provider.currentData()!=o.provider else 'Catalog unavailable')
+            info.setText('Try a different search or refresh the provider from the workspace.')
+            return
+        p,m=item.data(0,Qt.UserRole)
+        source.setText(names[p]+'   /   '+model_type(m))
+        name.setText(str(m.get('display_name') or m['id'].split('/')[-1]).replace('-',' '))
+        unit,extra=prices(o,p,m,rate)
+        lines=[m['id'],unit,*extra]
+        scroll.verticalScrollBar().setValue(0)
+        favorite_button.setText('★  Remove favorite' if m['id'] in o.cfg.get('favorites',[]) else '☆  Add favorite')
+        info.setText('\n\n'.join(lines))
+    def toggle_star(mid):
+        old=o.cfg.get('favorites',[])
+        removing=mid in old
+        o.cfg['favorites']=[x for x in old if x!=mid] if removing else old+[mid]
+        try:
+            o.kinovi_save()  # Window's existing shared settings writer
+        except OSError as e:
+            o.cfg['favorites']=old
+            QMessageBox.warning(d,'Could not save favorites',str(e))
+            return
+        if (o.model.currentData() or {}).get('id')==mid:
+            o.star.setText('☆' if removing else '★')
+        top=listing.verticalScrollBar().value()
+        fill()
+        listing.verticalScrollBar().setValue(top)
+        if not listing.topLevelItemCount() and (kind.currentText()=='Favorites' or sort.currentText()=='Favorites'):
+            name.setText('No matching favorites')
+            info.setText('Choose All types and Name to see other models.')
+    def toggle_current():
+        item=listing.currentItem()
+        if item:toggle_star(item.data(0,Qt.UserRole)[1]['id'])
+    favorite_button.clicked.connect(toggle_current)
+    def fill(*_):
+        old=listing.currentItem()
+        key=(o.provider,(o.model.currentData() or {}).get('id'))
+        if old:
+            p,m=old.data(0,Qt.UserRole)
+            key=p,m['id']
+        listing.clear()
+        terms=search.text().casefold().split()
+        manage.setVisible(provider.currentData()==o.provider and o.provider!='vivix')
+        missing=[]
+        for p,rows in catalog().items():
+            if provider.currentData() and provider.currentData()!=p:continue
+            if not rows:missing.append(names[p])
+            if sort.currentText()=='Price (by unit)' and p=='mart':
+                rows=sorted(rows,key=lambda m:(rate(m)[1] or '~',rate(m)[0] if rate(m)[0] is not None else float('inf')))
+            elif sort.currentText()=='Recent':
+                recent=o.cfg.get('recent',[])
+                rows=sorted([m for m in rows if m['id'] in recent],key=lambda m:recent.index(m['id']))
+            else:rows=sorted(rows,key=lambda m:str(m.get('display_name') or m['id']).lower())
+            for m in rows:
+                if mode.currentIndex() and mode_of(m)!=mode.currentText():continue
+                if audio.currentIndex() and not audio_match({**m,**(o.model_cache.get(m['id'],{}) if p=='mart' else {})},audio.currentText()):continue
+                mid=m['id']
+                if p!='vivix' and mid in o.hidden_ids() and not hidden.isChecked():continue
+                title=str(m.get('display_name') or mid.replace('-',' '))
+                fav=mid in o.cfg.get('favorites',[])
+                if (kind.currentIndex()==3 or sort.currentText()=="Favorites") and not fav:continue
+                if kind.currentIndex() in (1,2) and kind.currentText()!=model_type(m):continue
+                if not all(t in (names[p]+' '+mid+' '+title).casefold() for t in terms):continue
+                item=QTreeWidgetItem([title,names[p],model_type(m),prices(o,p,m,rate)[0]])
+                item.setData(0,Qt.UserRole,(p,m))
+                item.setToolTip(0,mid)
+                listing.addTopLevelItem(item)
+                star=QPushButton('★' if fav else '☆')
+                star.setAutoDefault(False)
+                star.setFocusPolicy(Qt.NoFocus)
+                star.setToolTip('Remove favorite' if fav else 'Add favorite')
+                star.setAccessibleName(star.toolTip()+' '+title)
+                star.setCursor(Qt.PointingHandCursor)
+                color='#ffd477' if fav else '#aaaec5'
+                star.setStyleSheet('QPushButton {color:'+color+';font-size:19px;background:transparent;border:none;padding:0;} QPushButton:hover {background:#423564;color:#ffe198;}')
+                star.clicked.connect(lambda checked=False,key=mid:toggle_star(key))
+                listing.setItemWidget(item,4,star)
+                if key==(p,mid):listing.setCurrentItem(item)
+        if not listing.currentItem() and listing.topLevelItemCount():listing.setCurrentItem(listing.topLevelItem(0))
+        details()
+        footer.setText(str(listing.topLevelItemCount())+' models'+('    ·    Load from the workspace provider menu first: '+', '.join(missing) if missing else ''))
+    def apply(*_):
+        item=listing.currentItem()
+        if not item:return
+        p,m=item.data(0,Qt.UserRole)
+        if o.jobs:
+            QMessageBox.information(d,'Studio busy','Wait for the current operation to finish.')
+            return
+        # Preserve filters whenever the requested row is already available.
+        def index():
+            return next((i for i in range(o.model.count()) if (o.model.itemData(i) or {}).get('id')==m['id']),-1)
+        if p!='vivix' and m['id'] in o.hidden_ids():
+            with QSignalBlocker(o.show_hidden):o.show_hidden.setChecked(True)
+        if p!='vivix' and (p!=o.provider or index()<0):
+            for w in (o.kind,o.mode,o.audio_filter,o.sort,o.search):
+                with QSignalBlocker(w):
+                    if w is o.search:w.clear()
+                    else:w.setCurrentIndex(0)
+            if p==o.provider:o.filter_models()
+        if p!=o.provider:
+            if p=='kinovi':o.kinovi_selected=m['id']
+            if p=='mart':o.cfg['model']=m['id']
+            o.provider_select.setCurrentIndex(o.provider_select.findData(p))
+        i=index()
+        if i<0:
+            QMessageBox.information(d,'Model unavailable','Refresh this provider and try again.')
+            fill()
+            return
+        o.model.setCurrentIndex(i)
+        d.accept()
+    for combo in (mode,audio,sort):combo.currentIndexChanged.connect(fill)
+    hidden.toggled.connect(fill)
+    search.textChanged.connect(fill)
+    def change_scope(*_):
+        # Changing scope should expose non-starred models for comparison.
+        if kind.currentText()=='Favorites':
+            with QSignalBlocker(kind):kind.setCurrentIndex(0)
+        fill()
+    provider.currentIndexChanged.connect(change_scope)
+    # A live catalog may finish loading while this modal picker is open.
+    from PySide6.QtCore import QTimer
+    refresh_timer=QTimer(d)
+    refresh_timer.setInterval(350)
+    def revision():
+        return (o.provider,id(o.models),len(o.models))
+    last=[revision()]
+    def refresh_if_changed():
+        if last[0]!=revision():
+            last[0]=revision()
+            fill()
+    refresh_timer.timeout.connect(refresh_if_changed)
+    refresh_timer.start()
+    kind.currentIndexChanged.connect(fill)
+    listing.currentItemChanged.connect(lambda *_:details())
+    listing.itemDoubleClicked.connect(lambda item,col: apply() if col!=4 else None)
+    choose.clicked.connect(apply)
+    for b in d.findChildren(QPushButton):b.setAutoDefault(False)
+    search.returnPressed.connect(apply)
+    fill()
+    def reveal_current():
+        if listing.currentItem():
+            listing.scrollToItem(listing.currentItem(),QAbstractItemView.PositionAtCenter)
+    QTimer.singleShot(0,listing,reveal_current)
+    search.setFocus()
+    d.exec()
+    d.deleteLater()
+
+def inspector(body, grid, library, thumbs, use, preview, replacing):
+    box=QFrame()
+    box.setObjectName('inspector')
+    box.setFixedWidth(232)
+    body.addWidget(box)
+    l=QVBoxLayout(box)
+    l.setContentsMargins(13,16,13,16)
+    picture=QLabel()
+    picture.setFixedSize(204,210)
+    picture.setAlignment(Qt.AlignCenter)
+    picture.setStyleSheet('background:#0b0d17;border-radius:8px')
+    title=label('')
+    title.setStyleSheet('font-weight:bold;color:white;font-size:14px')
+    meta=label('')
+    for w in (picture,title,meta):
+        w.setWordWrap(True)
+        l.addWidget(w)
+    l.addStretch()
+    play=QPushButton('Preview')
+    play.clicked.connect(preview)
+    l.addWidget(play)
+    add=QPushButton('Use as replacement' if replacing else 'Add to references')
+    add.setObjectName('action')
+    add.clicked.connect(use)
+    l.addWidget(add)
+    def update(*_):
+        items=grid.selectedItems()
+        picture.clear()
+        title.setText(f'{len(items)} selected' if items else 'Select a file')
+        meta.clear()
+        play.setEnabled(len(items)==1)
+        add.setEnabled(bool(items))
+        if not items:return
+        a=next((a for a in library.items if a['id']==items[0].data(Qt.UserRole)),None)
+        if not a:return
+        p=library.path(a)
+        if len(items)==1:title.setText(a['name'])
+        title.setToolTip(a['name'])
+        fields=[a['kind'],a.get('category','')]
+        try:
+            fields.append(f'{p.stat().st_size/1048576:.2f} MiB')
+        except OSError:
+            meta.setText('File unavailable')
+            play.setEnabled(False)
+            return
+        pix=QPixmap()
+        if a['kind']=='Image':
+            reader=QImageReader(str(p))
+            size=reader.size()
+            if size.isValid():
+                fields.append(f'{size.width()} × {size.height()}')
+                reader.setAutoTransform(True)
+                reader.setScaledSize(size.scaled(picture.size(),Qt.KeepAspectRatio))
+                pix=QPixmap.fromImage(reader.read())
+        elif a['kind']=='Video':
+            cached=thumbs.cached(p)
+            if cached:
+                path,ms=cached
+                pix=QPixmap(str(path))
+                fields.append(f'{ms//60000}:{ms//1000%60:02d}')
+        if pix.isNull():pix=items[0].icon().pixmap(64,64)
+        else:pix=pix.scaled(picture.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation)
+        picture.setPixmap(pix)
+        meta.setText('\n\n'.join(filter(None,fields)))
+    grid.itemSelectionChanged.connect(update)
+    thumbs.ready.connect(lambda path: update() if grid.selectedItems() else None)
+    update()

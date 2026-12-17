@@ -4,6 +4,7 @@ if sys.platform == 'win32':
     os.environ.setdefault('QT_MEDIA_BACKEND', 'windows')
 
 from modern_ui import Shell
+import alpha_ui, workbench, picker
 from kinovi_ui import KinoviUI
 from creative_defaults import preferred_default, kind as creative_kind
 from kinovi_options import valid_value, duration_spec, duration_metadata
@@ -411,9 +412,14 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.7.3 Alpha — MartLLM live schema test'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.0 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
-        top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY  /  STUDIO'); brand.setStyleSheet('font-size:26px;font-weight:800;color:#b8a4ff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select); top.addStretch();self.balance=QLabel('Not connected');top.addWidget(self.balance)
+        top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
+        self.browse_button=QPushButton('Browse models')
+        self.browse_button.setObjectName('action')
+        self.browse_button.clicked.connect(lambda:alpha_ui.browse(self,VIVIX_MODELS,model_type,rate,model_mode,audio_match))
+        top.addWidget(self.browse_button)
+        top.addStretch();self.balance=QLabel('Not connected');top.addWidget(self.balance)
         for label,fn in [('Refresh balance',self.refresh_balance),('API key',self.settings),('Refresh models',self.refresh),('Compare prices',self.compare_prices),('Output folder',self.folder)]:
             b=QPushButton(label);b.clicked.connect(fn);top.addWidget(b)
             if label in ("Refresh balance","Refresh models","Compare prices"):self.provider_widgets.append(b)
@@ -422,8 +428,8 @@ class Window(QMainWindow, KinoviUI):
             b=QPushButton(label);b.clicked.connect(fn);tools.addWidget(b)
         guide=QPushButton('User guide');guide.clicked.connect(self.open_user_guide);tools.addWidget(guide)
         self.optimize_images=QCheckBox("Auto-optimize images");self.optimize_images.setChecked(self.cfg.get("optimize_images",True));self.optimize_images.setToolTip("Preserve originals; compress oversized upload copies");self.optimize_images.toggled.connect(self.optimization_changed);tools.addWidget(self.optimize_images);tools.addStretch()
-        split=QSplitter(Qt.Horizontal);split.setHandleWidth(12);split.setChildrenCollapsible(False);outer.addWidget(split,1); left=QWidget(); right=QWidget(); left_column=QWidget();left_column_layout=QVBoxLayout(left_column);left_column_layout.setContentsMargins(0,0,0,0);left_column_layout.setSpacing(4);left_scroll=QScrollArea();left_scroll.setWidgetResizable(True);left_scroll.setFrameShape(QFrame.NoFrame);left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff);left_scroll.setWidget(left);left_scroll.setMinimumHeight(0);left_scroll.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);left_column_layout.addWidget(left_scroll,1);split.addWidget(left_column);right_scroll=QScrollArea();right_scroll.setWidgetResizable(True);right_scroll.setFrameShape(QFrame.NoFrame);right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff);right_scroll.setWidget(right);right_scroll.setMinimumHeight(0);right_scroll.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);split.addWidget(right_scroll);split.setStretchFactor(0,1);split.setStretchFactor(1,1);split.setSizes([650,550]);split.handle(1).setToolTip("Drag left or right to resize workspace and preview"); l=QVBoxLayout(left);l.setContentsMargins(8,4,8,4);l.setSpacing(3);r=QVBoxLayout(right)
-        l.addWidget(section_label('01 / MODEL BROWSER'))
+        split=QSplitter(Qt.Horizontal);split.setHandleWidth(12);split.setChildrenCollapsible(False);outer.addWidget(split,1); left=QWidget(); right=QWidget(); left_column=QWidget();left_column_layout=QVBoxLayout(left_column);left_column_layout.setContentsMargins(0,0,0,0);left_column_layout.setSpacing(4);left_scroll=QScrollArea();left_scroll.setWidgetResizable(True);left_scroll.setFrameShape(QFrame.NoFrame);left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded);left_scroll.setWidget(left);left_scroll.setMinimumHeight(0);left_scroll.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);left_column_layout.addWidget(left_scroll,1);split.addWidget(left_column);right_scroll=QScrollArea();right_scroll.setWidgetResizable(True);right_scroll.setFrameShape(QFrame.NoFrame);right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded);right_scroll.setWidget(right);right_scroll.setMinimumHeight(0);right_scroll.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);split.addWidget(right_scroll);split.setStretchFactor(0,1);split.setStretchFactor(1,1);split.setSizes([650,550]);split.handle(1).setToolTip("Drag left or right to resize workspace and preview"); l=QVBoxLayout(left);l.setContentsMargins(8,4,8,4);l.setSpacing(3);r=QVBoxLayout(right)
+        l.addWidget(section_label('Model'))
         self.filter_panel=QWidget(); filter_layout=QVBoxLayout(self.filter_panel);filter_layout.setContentsMargins(0,0,0,0);filter_layout.setSpacing(3);l.addWidget(self.filter_panel)
         filters=QHBoxLayout();filter_layout.addLayout(filters);self.kind=QComboBox();self.kind.addItems(['All','Image','Video','Audio','Other']);filters.addWidget(self.kind);self.mode=QComboBox();self.mode.addItems(['All modes','Text to Video','Image to Video','Reference / OMNI','Transition','Text to Image','Editing','Other / unspecified']);filters.addWidget(self.mode);self.sort=QComboBox();self.sort.addItems(['Name','Price (by unit)','Favorites','Recent']);filters.addWidget(self.sort)
         self.audio_filter=QComboBox();self.audio_filter.addItems(['All audio','Audio supported','Unknown']);filters.addWidget(self.audio_filter);self.audio_filter.currentIndexChanged.connect(self.filter_models)
@@ -438,7 +444,7 @@ class Window(QMainWindow, KinoviUI):
         for w in (self.kind,self.mode,self.sort):w.currentIndexChanged.connect(self.filter_models)
         self.search.textChanged.connect(self.filter_models)
         self.info=QLabel('Connect your API key to discover models');self.info.setWordWrap(True);l.addWidget(self.info)
-        l.addWidget(section_label('02 / OMNI REFERENCES — drop files anywhere'));self.list=QListWidget();self.list.setMinimumHeight(75);self.list.setMaximumHeight(115);l.addWidget(self.list);self.list.itemDoubleClicked.connect(lambda _:self.tag())
+        l.addWidget(section_label('References'));self.list=QListWidget();self.list.setMinimumHeight(75);self.list.setMaximumHeight(115);l.addWidget(self.list);self.list.itemDoubleClicked.connect(lambda _:self.tag())
         self.list.setSelectionMode(QAbstractItemView.ExtendedSelection);self.list.setToolTip("Select references and press Delete to remove them from this generation. Ctrl/Shift selects multiple references.")
         self.reference_delete_shortcut=QShortcut(QKeySequence("Delete"),self.list);self.reference_delete_shortcut.setContext(Qt.WidgetWithChildrenShortcut);self.reference_delete_shortcut.activated.connect(self.remove)
         self.ref_actions=QWidget();row=QGridLayout(self.ref_actions);row.setContentsMargins(0,0,0,0);l.addWidget(self.ref_actions);self.ref_buttons=[]
@@ -455,8 +461,8 @@ class Window(QMainWindow, KinoviUI):
         self.naming_panel=QWidget();nl=QVBoxLayout(self.naming_panel);nl.setContentsMargins(0,0,0,0);nl.setSpacing(3);l.addWidget(self.naming_panel)
         self.creation_name=QLineEdit();self.creation_name.setPlaceholderText('Creation name (optional — automatic if blank)');nl.addWidget(self.creation_name)
         naming=QHBoxLayout();nl.addLayout(naming);self.date_folders=QCheckBox('Date folders');self.date_folders.setChecked(self.cfg.get('date_folders',True));naming.addWidget(self.date_folders);self.name_template=QLineEdit(self.cfg.get('name_template','{name}'));self.name_template.setToolTip('Filename template: {name}, {model}, {date}');naming.addWidget(self.name_template);naming.addWidget(QLabel('Filename template'))
-        prompt_header=QHBoxLayout();l.addLayout(prompt_header);prompt_header.addWidget(section_label('03 / PROMPT'));prompt_header.addStretch();self.naming_toggle=QPushButton("Filename");self.naming_toggle.setCheckable(True);self.naming_toggle.toggled.connect(self.naming_panel.setVisible);prompt_header.addWidget(self.naming_toggle);expand=QPushButton('Expand prompt');expand.setToolTip('Open a larger prompt editor');expand.clicked.connect(self.expand_prompt);prompt_header.addWidget(expand);clear=QPushButton("Clear prompt");clear.setToolTip("Clear prompt text only (Ctrl+Z to undo)");clear.clicked.connect(self.clear_prompt);prompt_header.addWidget(clear);self.prompt=ReferenceEditor();self.prompt.setPlaceholderText('Describe your scene… Type @ to insert a reference.');self.prompt.setMinimumHeight(110);self.prompt.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding);l.addWidget(self.prompt,1);self.counter=QLabel('0 characters');self.prompt.textChanged.connect(lambda:self.counter.setText(f'{len(self.prompt.toPlainText())} characters'));prompt_header.insertWidget(1,self.counter)
-        self.settings_panel=QWidget();settings_layout=QVBoxLayout(self.settings_panel);settings_layout.setContentsMargins(8,0,8,4);settings_layout.setSpacing(3);settings_layout.addWidget(section_label("04 / MODEL SETTINGS"));self.options=CompactSettings();self.form=self.options;settings_layout.addWidget(self.options);left_column_layout.addWidget(self.settings_panel,0)
+        prompt_header=QHBoxLayout();l.addLayout(prompt_header);prompt_header.addWidget(section_label('Prompt'));prompt_header.addStretch();self.naming_toggle=QPushButton("Filename");self.naming_toggle.setCheckable(True);self.naming_toggle.toggled.connect(self.naming_panel.setVisible);prompt_header.addWidget(self.naming_toggle);expand=QPushButton('Expand');expand.setToolTip('Open a larger prompt editor');expand.clicked.connect(self.expand_prompt);prompt_header.addWidget(expand);clear=QPushButton("Clear");clear.setToolTip("Clear prompt text only (Ctrl+Z to undo)");clear.clicked.connect(self.clear_prompt);prompt_header.addWidget(clear);self.prompt=ReferenceEditor();self.prompt.setPlaceholderText('Describe your scene… Type @ to insert a reference.');self.prompt.setMinimumHeight(110);self.prompt.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding);l.addWidget(self.prompt,1);self.counter=QLabel('0 characters');self.prompt.textChanged.connect(lambda:self.counter.setText(f'{len(self.prompt.toPlainText())} characters'));prompt_header.insertWidget(1,self.counter)
+        self.settings_panel=QWidget();settings_layout=QVBoxLayout(self.settings_panel);settings_layout.setContentsMargins(8,0,8,4);settings_layout.setSpacing(3);settings_layout.addWidget(section_label("Model settings"));self.options=CompactSettings();self.form=self.options;settings_layout.addWidget(self.options);left_column_layout.addWidget(self.settings_panel,0)
         self.budget=QLineEdit(str(self.cfg.get('budget',1)));self.budget.setPlaceholderText('Fixed USD limit');self.budget.setToolTip('Maximum authorized charge in USD')
         self.spend_mode=QComboBox();self.spend_mode.addItem('Automatic (%)','auto');self.spend_mode.addItem('Fixed ($)','fixed');self.spend_mode.setCurrentIndex(1 if self.cfg.get('spend_mode')=='fixed' else 0)
         self.tolerance=QSpinBox();self.tolerance.setRange(0,100);self.tolerance.setSuffix('%');self.tolerance.setValue(int(self.cfg.get('spend_tolerance',5)))
@@ -465,13 +471,13 @@ class Window(QMainWindow, KinoviUI):
 
         self.vivix_rates=QPushButton('Vivix rates');self.vivix_rates.clicked.connect(self.edit_vivix_pricing);self.vivix_rates.hide();tools.addWidget(self.vivix_rates);self.price=QLabel('Quote required before generation');self.price.setStyleSheet('font-size:18px;color:#a9e5b9');self.price.setWordWrap(True);outer.addWidget(self.price)
         row=QHBoxLayout();outer.addLayout(row);self.qbtn=QPushButton('Validate live price');self.qbtn.clicked.connect(self.get_quote);row.addWidget(self.qbtn);self.gen=QPushButton('GENERATE');self.gen.setObjectName('generate');self.gen.clicked.connect(self.generate);row.addWidget(self.gen);self.gen.setEnabled(False)
-        r.addWidget(section_label('OUTPUT / PREVIEW'))
+        r.addWidget(section_label('Output preview'))
         preview_header=QHBoxLayout();r.addLayout(preview_header)
         self.filename=QLabel('No output yet');self.filename.setWordWrap(True);preview_header.addWidget(self.filename,1)
         self.preview_status=QLabel('');self.preview_status.setStyleSheet('color:#b8a4ff;');self.preview_status.setCursor(Qt.ArrowCursor);preview_header.addWidget(self.preview_status)
         self.preview_starting=False
         self.stack=QStackedWidget();self.stack.setMinimumHeight(180);r.addWidget(self.stack,1)
-        self.picture=QLabel('Your creations appear here');self.picture.setAlignment(Qt.AlignCenter);self.picture.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored);self.stack.addWidget(self.picture)
+        self.picture=workbench.Screen('Your creations appear here');self.picture.setAlignment(Qt.AlignCenter);self.picture.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored);self.stack.addWidget(self.picture)
         self.video=QVideoWidget();self.video.setAspectRatioMode(Qt.KeepAspectRatio);self.stack.addWidget(self.video)
         self.original=QPixmap();self.picture.installEventFilter(self);self.video.installEventFilter(self)
         self.player=QMediaPlayer(self);self.audio=QAudioOutput(self);self.player.setAudioOutput(self.audio);self.player.setVideoOutput(self.video)
@@ -497,7 +503,7 @@ class Window(QMainWindow, KinoviUI):
         self.reference_preview_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='reference-preview')
         self.reference_preview_pending={};self.reference_preview_cache={}
         self.reference_preview_timer=QTimer(self);self.reference_preview_timer.setInterval(100);self.reference_preview_timer.timeout.connect(self.poll_reference_previews)
-        self.shell=Shell(self,outer,top,tools,split);self.render_refs()
+        self.shell=Shell(self,outer,top,tools,split);alpha_ui.install(self);workbench.arrange(self,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle);picker.setup(self,l,mr);self.render_refs()
         # Explicit non-text cursors; keep native splitter and text-edit cursors.
         self.centralWidget().setCursor(Qt.ArrowCursor)
         for widget in (self.picture,self.video,self.stack,self.shell.sidebar,self.shell.nav_scroll.viewport(),self.list,self.list.viewport()):
@@ -599,7 +605,7 @@ class Window(QMainWindow, KinoviUI):
         elif self.provider=='mart':
             self.mart_models=self.models
             if self.fields:self.cfg['mart_settings']=self.values()
-        self.provider=new;self.cfg['provider']=new;save(self.cfg);self.current=None;self.quoted=None;self.fields={};self.form.clear();self.model.blockSignals(True);self.model.clear()
+        self.info.setToolTip('');self.provider=new;self.cfg['provider']=new;save(self.cfg);self.current=None;self.quoted=None;self.fields={};self.form.clear();self.model.blockSignals(True);self.model.clear()
         for w in self.provider_widgets:w.setVisible(new!='vivix')
         for w in (self.mode,self.audio_filter):w.setVisible(new=='mart')
         self.budget_panel.setVisible(new=='mart');self.qbtn.setVisible(new!='vivix');self.balance.setVisible(new!='vivix');self.balance.setText('Not connected');self.qbtn.setText('Validate live price');self.qbtn.setEnabled(True);self.model.blockSignals(False)
@@ -807,7 +813,7 @@ class Window(QMainWindow, KinoviUI):
         w.start()
     def release_task(self,w):
         if w is self.active_job:
-            self.active_job=None;self.stop_wait.setEnabled(False);self.job_label.setText('No active job')
+            self.active_job=None;self.stop_wait.setEnabled(False);self.job_label.clear()
         if self.jobs[w][1]=='quote':self.qbtn.setEnabled(True)
         self.update_price()
     def task_done(self,x):
@@ -908,17 +914,18 @@ class Window(QMainWindow, KinoviUI):
         count=QLabel();layout.addWidget(count);buttons=QHBoxLayout();layout.addLayout(buttons)
         def refresh(*args):
             ids=self.hidden_ids();listing.clear();catalog={m['id']:model_name(m) for m in self.models}
-            for mid in ids:catalog.setdefault(mid,mid)
             for mid,name in sorted(catalog.items()):
                 hidden=mid in ids
                 if mode.currentIndex()==1 and hidden or mode.currentIndex()==2 and not hidden:continue
                 if not all(t in (mid+' '+name).lower() for t in search.text().lower().split()):continue
                 item=QListWidgetItem(('[Hidden] ' if hidden else '')+name+' — '+mid);item.setData(Qt.UserRole,mid);listing.addItem(item)
-            count.setText(f'{listing.count()} matching • {len(ids)} hidden IDs')
+            count.setText(f'{listing.count()} matching • {len(ids.intersection(catalog))} hidden for this provider')
         def change(hide):
             selected={i.data(Qt.UserRole) for i in listing.selectedItems()};ids=self.hidden_ids();self.set_hidden_ids(ids|selected if hide else ids-selected);refresh()
         def restore_all():
-            if QMessageBox.question(d,'Restore all','Restore all hidden models?')==QMessageBox.Yes:self.set_hidden_ids(set());refresh()
+            if QMessageBox.question(d,'Restore all','Restore all hidden models for this provider?')==QMessageBox.Yes:
+                self.set_hidden_ids(self.hidden_ids().difference(m['id'] for m in self.models))
+                refresh()
         for label,fn in [('Select all',listing.selectAll),('Hide selected',lambda:change(True)),('Restore selected',lambda:change(False)),('Restore all',restore_all),('Close',d.accept)]:
             b=QPushButton(label);b.clicked.connect(fn);buttons.addWidget(b)
         search.textChanged.connect(refresh);mode.currentIndexChanged.connect(refresh);refresh();d.exec()
@@ -961,10 +968,14 @@ class Window(QMainWindow, KinoviUI):
         self.remember_creative_settings()
         self.schema={};self.current=m;self.fields={};
         self.form.clear()
+        self.info.setToolTip('');self.info.setText('Loading model settings…')
         mid=m['id'];a=API(self.key);self.star.setText('★' if mid in self.cfg.get('favorites',[]) else '☆')
         def done(d):
             if self.provider!='mart' or not self.current or self.current['id']!=mid or self.key!=a.key:return
-            self.invalidate();self.schema=schema_of(d);self.current={**m,**d};self.info.setText(pricing_text(self.current));self.model_cache[mid]=d;
+            self.invalidate();self.schema=schema_of(d);self.current={**m,**d};self.model_cache[mid]=d;self.picker_sync()
+            self.info.setToolTip(pricing_text(self.current))
+            summary=picker.prices(self,'mart',self.current,rate)[0]
+            self.info.setText(summary+'    ·    Audio: '+str(audio_cap(self.current))+'    ·    Click model for rates')
             try:cache_schema(mid,d)
             except OSError:pass
             self.form.clear()
@@ -1171,20 +1182,24 @@ class Window(QMainWindow, KinoviUI):
         if isinstance(replacement_index, bool):replacement_index=None
         replacing=replacement_index is not None
         required_kind=self.refs[replacement_index][0] if replacing else None
-        d=QDialog(self);d.setWindowTitle('JUSTJAY / RELINK '+required_kind if replacing else 'JUSTJAY / MEDIA LIBRARY');d.resize(900,600);l=QVBoxLayout(d)
-        search=QLineEdit();search.setPlaceholderText('Search name, description or category');l.addWidget(search)
+        d=QDialog(self);d.setWindowTitle('JUSTJAY / RELINK '+required_kind if replacing else 'JUSTJAY / MEDIA LIBRARY');d.resize(min(1360,self.screen().availableGeometry().width()-50),min(820,self.screen().availableGeometry().height()-70));l=QVBoxLayout(d)
+        l.setContentsMargins(16,14,16,14)
+        header=QHBoxLayout()
+        l.addLayout(header)
+        header.addWidget(alpha_ui.label('Relink reference' if replacing else 'Media Library','title'))
+        search=QLineEdit();search.setPlaceholderText('Search name, description or category');header.addWidget(search,1)
         defaults=['Uncategorized','Characters','Locations','Vehicles','Props','Voices','Generated Media','Other']
         def categories():return sorted(set(defaults+self.cfg.get('asset_categories',[])+[a.get('category','Uncategorized') for a in self.library.items]),key=str.casefold)
-        l.addWidget(QLabel('References are archived automatically. Organize them without changing saved links.'))
+        controls=QHBoxLayout();l.addLayout(controls)
         body=QHBoxLayout();l.addLayout(body,1)
         side=QVBoxLayout();body.addLayout(side);side.addWidget(QLabel('CATEGORIES'))
-        filters=QListWidget();filters.setMinimumWidth(165);filters.setMaximumWidth(225);side.addWidget(filters,1)
+        filters=QListWidget();filters.setObjectName("categories");filters.setMinimumWidth(165);filters.setMaximumWidth(225);side.addWidget(filters,1)
         manage=QPushButton('New category');side.addWidget(manage)
         rename=QPushButton('Rename category');side.addWidget(rename)
         delete=QPushButton('Remove category');side.addWidget(delete)
         right=QVBoxLayout();body.addLayout(right,1)
-        kinds=QComboBox();kinds.addItems(['All media','Image','Video','Audio']);right.addWidget(kinds)
-        grid=QListWidget();grid.setViewMode(QListView.IconMode);grid.setResizeMode(QListView.Adjust);grid.setIconSize(QSize(180,140));grid.setSelectionMode(QAbstractItemView.SingleSelection if replacing else QAbstractItemView.ExtendedSelection);right.addWidget(grid,1)
+        kinds=QComboBox();kinds.addItems(['All media','Image','Video','Audio']);controls.addWidget(kinds);controls.addStretch()
+        grid=QListWidget();grid.setObjectName("mediaGrid");grid.setMouseTracking(True);grid.setViewMode(QListView.IconMode);grid.setResizeMode(QListView.Adjust);grid.setIconSize(QSize(180,140));grid.setSelectionMode(QAbstractItemView.SingleSelection if replacing else QAbstractItemView.ExtendedSelection);right.addWidget(grid,1)
         def current_filter():return filters.currentItem().data(Qt.UserRole) if filters.currentItem() else ('all','')
         def rebuild_categories():
             old=current_filter();filters.blockSignals(True);filters.clear()
@@ -1219,7 +1234,55 @@ class Window(QMainWindow, KinoviUI):
         manage.clicked.connect(lambda:category_action('new'));rename.clicked.connect(lambda:category_action('rename'));delete.clicked.connect(lambda:category_action('remove'))
         rebuild_categories()
         thumbs=VideoThumbnails(self.library.root/'Thumbnails',d)
-        grid.setWordWrap(True);grid.setUniformItemSizes(True);grid.setSpacing(6)
+        # Explicit geometry avoids Qt's cached/default item size clipping thumbnails.
+        grid.setWordWrap(False);grid.setUniformItemSizes(False);grid.setSpacing(6)
+        grid.setMovement(QListView.Static)
+        grid.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        class LibraryTileDelegate(QStyledItemDelegate):
+            def sizeHint(self, option, index):
+                icon=grid.iconSize(); line=option.fontMetrics.lineSpacing()
+                if grid.viewMode()==QListView.IconMode:
+                    return QSize(icon.width()+24, icon.height()+2*line+28)
+                return QSize(icon.width()+200, max(icon.height(),2*line)+20)
+            def paint(self, painter, option, index):
+                from PySide6.QtCore import QRect
+                from PySide6.QtGui import QPalette
+                painter.save()
+                try:
+                    r=option.rect.adjusted(3,3,-3,-3)
+                    if r.width()<=0 or r.height()<=0:return
+                    painter.setClipRect(option.rect)
+                    selected=bool(option.state & QStyle.State_Selected)
+                    role=QPalette.Highlight if selected else QPalette.Base
+                    painter.setRenderHint(QPainter.Antialiasing)
+                    painter.setBrush(QColor('#2a2147' if selected else '#1a1d2c'))
+                    painter.setPen(QColor('#ae87ff' if selected else '#7962ad' if option.state & QStyle.State_MouseOver else '#34374c'))
+                    painter.drawRoundedRect(r,10,10)
+                    painter.setPen(option.palette.color(QPalette.HighlightedText if selected else QPalette.Text))
+                    painter.setFont(option.font)
+                    metrics=option.fontMetrics; line=metrics.lineSpacing()
+                    icon=index.data(Qt.DecorationRole)
+                    text=str(index.data(Qt.DisplayRole) or '').split('\n',1)
+                    name=text[0]; kind=text[1] if len(text)>1 else ''
+                    size=grid.iconSize()
+                    if grid.viewMode()==QListView.IconMode:
+                        w=min(size.width(),max(1,r.width()-12)); h=min(size.height(),max(1,r.height()-2*line-12))
+                        image=QRect(r.center().x()-w//2,r.top()+4,w,h)
+                        label=QRect(r.left()+6,image.bottom()+4,max(1,r.width()-12),line)
+                        align=Qt.AlignHCenter|Qt.AlignVCenter
+                    else:
+                        w=min(size.width(),max(1,r.width()//2)); h=min(size.height(),max(1,r.height()-8))
+                        image=QRect(r.left()+4,r.center().y()-h//2,w,h)
+                        label=QRect(image.right()+10,r.center().y()-line,max(1,r.right()-image.right()-14),line)
+                        align=Qt.AlignLeft|Qt.AlignVCenter
+                    if isinstance(icon,QIcon) and not icon.isNull():
+                        icon.paint(painter,image,Qt.AlignCenter,QIcon.Normal,QIcon.Off)
+                    painter.drawText(label,align,metrics.elidedText(name,Qt.ElideRight,label.width()))
+                    label.translate(0,line);painter.setPen(QColor("#b0a7d3"))
+                    painter.drawText(label,align,metrics.elidedText(kind,Qt.ElideRight,label.width()))
+                finally:
+                    painter.restore()
+        grid.setItemDelegate(LibraryTileDelegate(grid))
         def video_icon(item,p):
             cached=thumbs.cached(p)
             if not cached:
@@ -1249,9 +1312,10 @@ class Window(QMainWindow, KinoviUI):
                 if q not in (a['name']+' '+a['description']+' '+a['category']).lower():continue
                 item=QListWidgetItem(('★ ' if a['favorite'] else '')+(a['name'] if len(a['name'])<=30 else a['name'][:27]+'…')+'\n'+a['kind']);item.setData(Qt.UserRole,a['id']);item.setToolTip(a['name']+'\n'+(a['description'] or a['original']));p=self.library.path(a)
                 if a['kind']=='Image':
-                    reader=QImageReader(str(p));size=reader.size()
+                    reader=QImageReader(str(p));reader.setAutoTransform(True);size=reader.size()
                     if size.isValid():size.scale(grid.iconSize(),Qt.KeepAspectRatio);reader.setScaledSize(size)
-                    img=reader.read();item.setIcon(QIcon(QPixmap.fromImage(img)))
+                    img=reader.read()
+                    item.setIcon(self.style().standardIcon(QStyle.SP_FileIcon) if img.isNull() else QIcon(QPixmap.fromImage(img)))
                 elif a['kind']=='Video':video_icon(item,p)
                 else:item.setIcon(self.style().standardIcon(QStyle.SP_FileIcon))
                 grid.addItem(item)
@@ -1383,16 +1447,22 @@ class Window(QMainWindow, KinoviUI):
             storage.setText(f'Library media: {total/1048576:.2f} MiB  |  Trash: {trash/1048576:.2f} MiB  |  Selected: {chosen/1048576:.2f} MiB')
         grid.itemSelectionChanged.connect(storage_update)
         shortcut=QShortcut(QKeySequence('Delete'),grid);shortcut.setContext(Qt.WidgetWithChildrenShortcut);shortcut.activated.connect(trash_selected)
-        view=QComboBox();view.addItems(['Grid','List']);l.addWidget(view);view.currentIndexChanged.connect(lambda i:(grid.setViewMode(QListView.ListMode if i else QListView.IconMode),resize_icons(sizes.currentIndex())))
-        sizes=QComboBox();sizes.addItems(['Large thumbnails','Small thumbnails','Extra large thumbnails']);l.addWidget(sizes)
+        view=QComboBox();view.addItems(['Grid','List']);controls.addWidget(view);view.currentIndexChanged.connect(lambda i:(grid.setViewMode(QListView.ListMode if i else QListView.IconMode),resize_icons(sizes.currentIndex())))
+        sizes=QComboBox();sizes.addItems(['Large thumbnails','Small thumbnails','Extra large thumbnails']);controls.addWidget(sizes)
         def resize_icons(i):
             from PySide6.QtCore import QSize
-            grid.setIconSize(QSize(*[(180,140),(100,80),(260,200)][i]));grid.setGridSize(QSize(grid.iconSize().width()+24,grid.iconSize().height()+70) if grid.viewMode()==QListView.IconMode else QSize());refresh()
+            grid.setIconSize(QSize(*[(180,140),(100,80),(260,200)][i]))
+            is_grid=grid.viewMode()==QListView.IconMode
+            grid.setFlow(QListView.LeftToRight if is_grid else QListView.TopToBottom)
+            grid.setWrapping(is_grid)
+            grid.setGridSize(QSize(grid.iconSize().width()+30,grid.iconSize().height()+2*grid.fontMetrics().lineSpacing()+38) if is_grid else QSize())
+            refresh();grid.doItemsLayout();grid.viewport().update()
         sizes.currentIndexChanged.connect(resize_icons)
         row=QHBoxLayout();l.addLayout(row)
-        for label,fn in [('Import',import_files),('Edit details',edit),('Categorize',bulk_category),('Toggle favorite',favorite),('Preview',preview),('Hide',remove_assets),('Unhide',unhide),('Use as replacement' if replacing else 'Add to references',use),('Close',d.reject)]:
+        for label,fn in [('Import',import_files),('Edit details',edit),('Categorize',bulk_category),('Toggle favorite',favorite),('Hide',remove_assets),('Unhide',unhide),('Close',d.reject)]:
             b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b)
-        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing else preview());view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))));resize_icons(sizes.currentIndex());d.exec();self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex());save(self.cfg);thumbs.close()
+        alpha_ui.inspector(body,grid,self.library,thumbs,use,preview,replacing)
+        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing else preview());view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))));resize_icons(sizes.currentIndex());d.exec();self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex());save(self.cfg);thumbs.close();d.deleteLater()
     def history_dialog(self):
         d=QDialog(self);d.setWindowTitle('JUSTJAY / GENERATION HISTORY');d.resize(950,650);l=QVBoxLayout(d);search=QLineEdit();search.setPlaceholderText('Search creation name, model or prompt');l.addWidget(search)
         table=QTableWidget(0,6);table.setHorizontalHeaderLabels(['Date','Model','Status','Cost (USD / credits)','Prompt','Output']);table.setSelectionBehavior(QAbstractItemView.SelectRows);table.setSelectionMode(QAbstractItemView.SingleSelection);table.setEditTriggers(QAbstractItemView.NoEditTriggers);table.horizontalHeader().setStretchLastSection(True);l.addWidget(table,1)

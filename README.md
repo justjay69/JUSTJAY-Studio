@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.7.3 Alpha · AI Creative Workspace for Windows**
+**v0.8.0 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -14,7 +14,14 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
 
-## What's new in v0.7.3 Alpha
+## What's new in v0.8.0 Alpha
+
+- The workspace puts the prompt above references and groups pricing and generation controls together. Use **Project** for saved work and **Studio** for provider settings, pricing tools and help.
+- Click the model name to search the active provider. Select **All loaded providers** to compare catalogs loaded in this session. Rates are displayed when available. Validate live pricing where required.
+- Click a star in the picker to add or remove a favorite. Opening the picker on a starred model preselects Favorites.
+- The media library has a selection preview and improved thumbnail sizing. Supported Windows versions use dark native title bars.
+
+## Previous changes in v0.7.3 Alpha
 
 - Simplified Kinovi creative controls and automatic reference URL handling.
 - Model-specific duration dropdowns; the shared duration preference starts at 10 seconds and persists across providers and restarts. Unsupported values fall back without overwriting that preference.
@@ -48,12 +55,12 @@ See the [Kinovi setup and test guide](KINOVI-TEST.md) for detailed instructions 
 
 ### Existing installation
 
-Close Studio and back up your installation. Extract the updated application files over the existing Studio folder and run `Start.bat`. Preserve `.venv`, `settings.json`, `Library`, `Projects` and `Output`. The v0.7.3 update requires no new dependencies.
+Close Studio and back up your installation. Extract the updated application files over the existing Studio folder and run `Start.bat`. Preserve `.venv`, `settings.json`, `Library`, `Projects` and `Output`. The v0.8.0 update requires no new dependencies. Your separate Alpha 3 test folder stays independent. Settings and media from that folder are not migrated automatically.
 
 ## Getting started
 
 1. Select MartLLM, Vivix AI or Kinovi AI from the provider selector.
-2. Click **API key** to configure that provider. Refresh models and balance where supported.
+2. Click **Studio → API key** to configure that provider. Refresh models and balance where supported.
 3. Choose a model, enter a prompt and attach any supported references.
 4. Configure the available model settings, such as duration, resolution, aspect ratio or audio.
 5. Review pricing and validate live costs where supported. Confirm the paid generation.
@@ -80,10 +87,10 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The written guides now cover v0.7.3; illustrations use fresh v0.7.3 offline demonstration captures, including audio duration badges.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The written guides now cover v0.7.3; illustrations use fresh v0.7.3 offline demonstration captures, including audio duration badges.
 
 ## Development and Alpha status
 
-Public Alpha; direct commits to `main`. The v0.7.3 cumulative release was accepted after local user testing, including the final MartLLM reference fix. The v0.7.2 media backend is retained. 60 offline tests passed on the cumulative release test package. The audio duration update is published on GitHub and was confirmed visible in the supplied offline Windows captures. This is not a comprehensive live-provider or Windows compatibility certification. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
+Public Alpha. The desktop UI was tested offline with simulated catalogs. Windows playback and paid generation have not been reverified for this release. Kinovi uses a beta API, and advanced reference roles and schema variants may require further testing.
 
 Keep credentials, local settings, generated media and caches out of version control. Store API keys locally using Studio's provider-specific credential storage.
