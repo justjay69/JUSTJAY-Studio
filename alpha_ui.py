@@ -89,13 +89,19 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     provider.setCurrentIndex(provider.findData(o.provider))
     bar.addWidget(provider)
     kind=QComboBox()
-    kind.addItems(['All types','Video','Image','Favorites'])
+    kind.addItems(['All types','Video','Image'])
     current_id=(o.model.currentData() or {}).get('id')
-    if current_id and current_id in o.cfg.get('favorites',[]):
-        kind.setCurrentText('Favorites')
     bar.addWidget(kind)
     search.setMinimumHeight(38)
     search.setClearButtonEnabled(True)
+    favorites=QPushButton('★ Favorites')
+    favorites.setObjectName('favoritesOnly')
+    favorites.setToolTip('Show only starred models without changing saved favorites')
+    favorites.setCheckable(True)
+    favorites.setChecked(bool(current_id and current_id in o.cfg.get('favorites',[])))
+    favorites.setCursor(Qt.PointingHandCursor)
+    favorites.setStyleSheet('QPushButton:checked {background:#463364;color:#ffda78;border:1px solid #a783ed;}')
+    bar.addWidget(favorites)
     advanced=QPushButton('Filters')
     advanced.setCheckable(True)
     bar.addWidget(advanced)
@@ -107,7 +113,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     advanced.toggled.connect(filters.setVisible)
     mode,audio,sort=QComboBox(),QComboBox(),QComboBox()
     for control,original in ((mode,o.mode),(audio,o.audio_filter),(sort,o.sort)):
-        control.addItems([original.itemText(i) for i in range(original.count())])
+        control.addItems([original.itemText(i) for i in range(original.count()) if original.itemText(i)!='Favorites'])
         opts.addWidget(control)
     hidden=QCheckBox('Show hidden')
     hidden.setChecked(False)
@@ -197,9 +203,9 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         top=listing.verticalScrollBar().value()
         fill()
         listing.verticalScrollBar().setValue(top)
-        if not listing.topLevelItemCount() and (kind.currentText()=='Favorites' or sort.currentText()=='Favorites'):
+        if not listing.topLevelItemCount() and favorites.isChecked():
             name.setText('No matching favorites')
-            info.setText('Choose All types and Name to see other models.')
+            info.setText('Turn off ★ Favorites to see other models.')
     def toggle_current():
         item=listing.currentItem()
         if item:toggle_star(item.data(0,Qt.UserRole)[1]['id'])
@@ -230,7 +236,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
                 if p!='vivix' and mid in o.hidden_ids() and not hidden.isChecked():continue
                 title=str(m.get('display_name') or mid.replace('-',' '))
                 fav=mid in o.cfg.get('favorites',[])
-                if (kind.currentIndex()==3 or sort.currentText()=="Favorites") and not fav:continue
+                if favorites.isChecked() and not fav:continue
                 if kind.currentIndex() in (1,2) and kind.currentText()!=model_type(m):continue
                 if not all(t in (names[p]+' '+mid+' '+title).casefold() for t in terms):continue
                 item=QTreeWidgetItem([title,names[p],model_type(m),prices(o,p,m,rate)[0]])
@@ -281,12 +287,12 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         o.model.setCurrentIndex(i)
         d.accept()
     for combo in (mode,audio,sort):combo.currentIndexChanged.connect(fill)
+    favorites.toggled.connect(fill)
     hidden.toggled.connect(fill)
     search.textChanged.connect(fill)
     def change_scope(*_):
         # Changing scope should expose non-starred models for comparison.
-        if kind.currentText()=='Favorites':
-            with QSignalBlocker(kind):kind.setCurrentIndex(0)
+        with QSignalBlocker(favorites):favorites.setChecked(False)
         fill()
     provider.currentIndexChanged.connect(change_scope)
     # A live catalog may finish loading while this modal picker is open.
