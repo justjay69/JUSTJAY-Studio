@@ -5,6 +5,22 @@ from PySide6.QtCore import QObject, QEvent, Qt, QPointF
 from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor, QPolygonF
 from PySide6.QtWidgets import QWidget, QApplication
 
+# Must match the AppUserModelID stored in the pinned JUSTJAY Studio shortcut.
+APP_ID = 'JustJay.Studio.Desktop'
+
+def set_taskbar_identity(log):
+    if sys.platform != 'win32':
+        return
+    try:
+        setter = ctypes.WinDLL('shell32').SetCurrentProcessExplicitAppUserModelID
+        setter.argtypes = [ctypes.c_wchar_p]
+        setter.restype = ctypes.c_long
+        result = setter(APP_ID)
+        if result < 0:
+            log(f'Windows taskbar identity failed (0x{result & 0xffffffff:08X})')
+    except (AttributeError, OSError, ctypes.ArgumentError) as error:
+        log(f'Windows taskbar identity unavailable ({error})')
+
 def studio_icon():
     icon=QIcon()
     for size in (16,20,24,32,40,48,64,128,256):

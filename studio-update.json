@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.8.6",
-  "notes": "Library previews and Save As now show the library name, such as W1.2_817737.mp4. Previous, Next and deletion prompts use it too. No media files are renamed.",
+  "version": "0.8.7",
+  "notes": "Windows now uses the JUSTJAY Studio taskbar identity after automatic restarts, matching your pinned purple shortcut.",
   "files": {
     "alpha_ui.py": "15db7aa24f94e33960e813c68ad0b9daec2533573f6e79926a28a8d5ce96a269",
     "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
@@ -16,13 +16,13 @@
     "picker.py": "8285a5f0ff4b598cf5af8b9109dbae7c434a565331957bef7eccf5f5bc0260a9",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "2a9bbead2b8f1c32ecec01810b5f54880e7fa3707fb5519d95c1e81c5e575df6",
-    "studio_caption.py": "1dc200f552988c2e4d7bf017da19d339d59ead1993fd8ba31788c1c330642e8b",
-    "studio_updates.py": "e0b960e83dc3749038d17c686ad4b40afb0615e99c6b1e4b864a24e1a2cace1d",
+    "studio.py": "8b95e8b59471c69b3088820f068eb384ddb80cd98c64fb4ded5dfdd3904ffaed",
+    "studio_caption.py": "639df41378a7eac56ea3f505d9069e93e1805a62ca63738027acebc7879e2a16",
+    "studio_updates.py": "3e3bd61b2cbf7ace46814b65d5c00f31869fa6838ca709ca01fce898ee106a35",
     "thumbnails.py": "4ceb52b6ba1aa8f4a5a4440ffb89abd97b5660b64551f3f2ef03c1e867c0d83e",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "ebbcd1edf063d20d2b1a3c9228cbedca2c34c69f0f62881635bf994b979324df",
+    "workbench.py": "de0aa2855b3c27b5f499639f9d6aced538e0424056bfa555ac7a02c745a5a328",
     "workspace.py": "d7ae65f2f4f88353526adc9d204a03f36a992dc4ab8910bccb7ee10277f9c4c6"
   }
 }
