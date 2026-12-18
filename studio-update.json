@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.8.3",
-  "notes": "Use Previous and Next to review filtered Library and History results. The counter shows your position. After deletion, Studio opens the next item or steps back at the end.",
+  "version": "0.8.4",
+  "notes": "Fixed MartLLM audio reference validation for models that require a list, even when you attach just one clip.",
   "files": {
     "alpha_ui.py": "15db7aa24f94e33960e813c68ad0b9daec2533573f6e79926a28a8d5ce96a269",
     "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
@@ -16,13 +16,13 @@
     "picker.py": "8285a5f0ff4b598cf5af8b9109dbae7c434a565331957bef7eccf5f5bc0260a9",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "a02a071425f81efef6603408107f23f5c38a868de4bcef823c02b4a34bc8994d",
+    "studio.py": "aca54dd2ce4baa0a69598bb698ebd26c5f8df0c9027d7924ef58d0669f3a3824",
     "studio_caption.py": "1dc200f552988c2e4d7bf017da19d339d59ead1993fd8ba31788c1c330642e8b",
-    "studio_updates.py": "4433c823a0cdc63603c35502eb1b0d76862ac1b5dd3bf614ca9b3d1e67ce3c18",
+    "studio_updates.py": "bdfc2fab771a97e5b8caade025183c5265874d9a7d59b13bce9fce7645aa4e81",
     "thumbnails.py": "4ceb52b6ba1aa8f4a5a4440ffb89abd97b5660b64551f3f2ef03c1e867c0d83e",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "8e21caf2d4158610c3087fb561ea53db52650e1d0929349c2e42e3642f2e0507",
+    "workbench.py": "6f7e1c4ad339c6b3da9bc993a45c57d0e8ad12a71112b2a2fadbe86bc1bb8a90",
     "workspace.py": "33ed1264bfb30e7190060ee7446b87c204e1d213f6a43cdd7bf2b8632d59002e"
   }
 }

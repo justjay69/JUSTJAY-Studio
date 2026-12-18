@@ -195,8 +195,12 @@ def build_payload(model,schema,prompt,values,refs,validate=True):
                 body[f]=id
             items=regular
             if not items:continue
-        if any(f in props for f in (arr, 'reference_'+kind.lower()+'s', 'reference_'+kind.lower()+'_urls', kind.lower()+'_urls', 'input_'+kind.lower()+'s')):
-            arr=next(f for f in (arr, 'reference_'+kind.lower()+'s', 'reference_'+kind.lower()+'_urls', kind.lower()+'_urls', 'input_'+kind.lower()+'s') if f in props)
+        candidates=(arr, 'reference_'+kind.lower()+'s', 'reference_'+kind.lower()+'_urls', kind.lower()+'_urls', 'input_'+kind.lower()+'s')
+        # MartLLM can declare an array even for a singular field like audio_url.
+        if not frames and field not in body and props.get(field,{}).get('type')=='array':
+            candidates=(*candidates,field)
+        arr=next((name for name in candidates if name in props),None)
+        if arr is not None:
             spec=props[arr]; mx=spec.get('maxItems')
             if mx is not None and len(items)>mx:raise ValueError(f'{kind}: maximum {mx}')
             body[arr]=[{'url':id,'role':'reference'} if spec.get('items',{}).get('type')=='object' or (kind=='Image' and spec.get('items',{}).get('type')!='string') else id for _,id in items]
@@ -412,7 +416,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.3 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.4 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
