@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.8.2 Alpha · AI Creative Workspace for Windows**
+**v0.8.3 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -13,6 +13,10 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 | Kinovi AI | Live, paginated model catalog, including MAGI2 and MiniMax when available | Live credit estimates, submission credit ceiling, task polling and downloads |
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
+
+## Preview navigation in v0.8.3 Alpha
+
+Use **Previous** and **Next** above the preview to review the current Media Library or History results in order. The counter shows your position. Direct output previews use the same output folder, newest first. Confirming a deletion advances to the next item, or the previous one at the end. Cancel keeps your place. **Clear preview** ends the review.
 
 ## Preview controls in v0.8.2 Alpha
 

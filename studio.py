@@ -412,7 +412,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.2 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.3 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -471,7 +471,18 @@ class Window(QMainWindow, KinoviUI):
 
         self.vivix_rates=QPushButton('Vivix rates');self.vivix_rates.clicked.connect(self.edit_vivix_pricing);self.vivix_rates.hide();tools.addWidget(self.vivix_rates);self.price=QLabel('Quote required before generation');self.price.setStyleSheet('font-size:18px;color:#a9e5b9');self.price.setWordWrap(True);outer.addWidget(self.price)
         row=QHBoxLayout();outer.addLayout(row);self.qbtn=QPushButton('Validate live price');self.qbtn.clicked.connect(self.get_quote);row.addWidget(self.qbtn);self.gen=QPushButton('GENERATE');self.gen.setObjectName('generate');self.gen.clicked.connect(self.generate);row.addWidget(self.gen);self.gen.setEnabled(False)
-        r.addWidget(section_label('Output preview'))
+        nav=QHBoxLayout()
+        r.addLayout(nav)
+        nav.addWidget(section_label('Output preview'),1)
+        self.previous_media=QPushButton('‹  Previous')
+        self.next_media=QPushButton('Next  ›')
+        self.media_count=QLabel()
+        self.media_count.setStyleSheet('color:#c2b9dc;padding:0 6px')
+        for control in (self.previous_media,self.media_count,self.next_media):
+            nav.addWidget(control)
+        self.previous_media.clicked.connect(lambda:self.step_media(-1))
+        self.next_media.clicked.connect(lambda:self.step_media(1))
+        self.set_review([], -1)
         preview_header=QHBoxLayout();r.addLayout(preview_header)
         self.filename=QLabel('No output yet');self.filename.setWordWrap(True);preview_header.addWidget(self.filename,1)
         self.preview_status=QLabel('');self.preview_status.setStyleSheet('color:#b8a4ff;');self.preview_status.setCursor(Qt.ArrowCursor);preview_header.addWidget(self.preview_status)
@@ -1083,7 +1094,7 @@ class Window(QMainWindow, KinoviUI):
     def open_creation(self):
         f,_=QFileDialog.getOpenFileName(self,'Open creation or project',str(self.output()),'Media or JSON (*.png *.jpg *.jpeg *.webp *.mp4 *.mov *.webm *.wav *.mp3 *.json);;All files (*)')
         if f:self.creation_actions(Path(f))
-    def creation_actions(self,p,ordinary_reference=False,manifest=None):
+    def creation_actions(self,p,ordinary_reference=False,manifest=None,sequence=None):
         if p.suffix.lower()=='.json':return self.restore_project(p)
         if not p.is_file():return self.note('Media file missing: '+str(p))
         manifest=manifest or find_manifest(p,self.output())
@@ -1097,7 +1108,7 @@ class Window(QMainWindow, KinoviUI):
             try:
                 item=self.library.add(p,media_kind(p));self.note('Saved to library: '+item['name'])
             except Exception as e:self.note(e)
-        for name,fn in [('Restore original generation',lambda:self.restore_project(manifest)),('Use as reference',lambda:self.add([str(p)])),('Preview media',lambda:self.show_media(p)),('Save to media library',save_asset)]:
+        for name,fn in [('Restore original generation',lambda:self.restore_project(manifest)),('Use as reference',lambda:self.add([str(p)])),('Preview media',lambda:self.show_media(p,sequence=sequence)),('Save to media library',save_asset)]:
             b=QPushButton(name);layout.addWidget(b);b.setEnabled(bool(manifest) or name!='Restore original generation');b.clicked.connect(lambda checked=False,fn=fn:action(fn))
         b=QPushButton('Cancel');layout.addWidget(b);b.clicked.connect(dlg.reject);dlg.exec()
 
@@ -1373,7 +1384,10 @@ class Window(QMainWindow, KinoviUI):
             refresh()
         def preview():
             items=selected()
-            if len(items)==1:self.show_media(self.library.path(items[0]))
+            if len(items)==1:
+                by_id={a['id']:a for a in self.library.items}
+                visible=[by_id[grid.item(i).data(Qt.UserRole)] for i in range(grid.count())]
+                self.show_media(self.library.path(items[0]),sequence=[self.library.path(a) for a in visible])
             if not replacing and len(items)==1:d.accept()
         def download_selected():
             self.export_media([(self.library.path(a),a['name']) for a in selected()],d)
@@ -1497,6 +1511,11 @@ class Window(QMainWindow, KinoviUI):
                 for j,v in enumerate([time.strftime('%Y-%m-%d %H:%M',time.localtime(r.get('started_at',p.stat().st_mtime))),str(r.get('creation_name') or model)+' / '+model,status,str(cost) if cost is not None else 'Unknown',prompt[:180],', '.join(f.name for f in output_paths(p,r))]):
                     item=QTableWidgetItem(str(v));item.setData(Qt.UserRole,str(p));table.setItem(i,j,item)
             summary.setText(f'{table.rowCount()} matching jobs • Recorded charges: ${total:.4f} ({known} known costs) • Completed Vivix estimates: ${estimated:.4f}')
+        def visible_outputs():
+            by_path=dict(records)
+            return [file for i in range(table.rowCount())
+                    for p in [Path(table.item(i,0).data(Qt.UserRole))]
+                    for file in output_paths(p,by_path[p])]
         def chosen():
             i=table.currentRow();return Path(table.item(i,0).data(Qt.UserRole)) if i>=0 else None
         def restore():
@@ -1506,7 +1525,7 @@ class Window(QMainWindow, KinoviUI):
             p=chosen()
             if p:
                 files=output_paths(p,read_json(p))
-                if files and Path(files[0]).is_file():d.accept();self.show_media(files[0])
+                if files and Path(files[0]).is_file():d.accept();self.show_media(files[0],sequence=visible_outputs())
                 else:QMessageBox.information(d,'Output','No local output available.')
         def actions():
             p=chosen()
@@ -1518,7 +1537,7 @@ class Window(QMainWindow, KinoviUI):
                 names=[str(x) for x in files];name,ok=QInputDialog.getItem(d,'Choose output','File',names,editable=False)
                 if not ok:return
                 f=Path(name)
-            d.accept();self.creation_actions(f,manifest=p)
+            d.accept();self.creation_actions(f,manifest=p,sequence=visible_outputs())
         def download_history():
             p=chosen()
             if p:self.export_media([(f,None) for f in output_paths(p,read_json(p))],d,manifest=p)
@@ -1657,7 +1676,7 @@ class Window(QMainWindow, KinoviUI):
     def preview_ref(self):
         i=self.list.currentRow()
         if i>=0:
-            if self.refs[i][2].is_file():self.show_media(self.refs[i][2])
+            if self.refs[i][2].is_file():self.show_media(self.refs[i][2],sequence=[ref[2] for ref in self.refs])
             else:self.note("Missing reference: use Relink.")
     def continue_video(self):
         source=getattr(self,'last',None)
@@ -1771,12 +1790,44 @@ class Window(QMainWindow, KinoviUI):
             except (AttributeError,TypeError):pass
         self.note(f'Media inspection: {len(self.player.videoTracks())} video track(s), {audio} audio track(s); '+', '.join(parts))
         if not audio:self.note('WARNING: audio was requested but no audio track detected.' if self.expected_audio else 'No audio track detected in this video.')
-    def show_media(self,p,expected_audio=False):
+    def set_review(self,paths,index):
+        self.review_paths=paths
+        self.review_index=index
+        self.media_count.setText(f'{index+1} / {len(paths)}' if paths else '')
+        self.previous_media.setEnabled(index>0)
+        self.next_media.setEnabled(0<=index<len(paths)-1)
+
+    def step_media(self,offset):
+        index=self.review_index+offset
+        if 0<=index<len(self.review_paths):
+            self.set_review(self.review_paths,index)
+            self.load_review_item(self.review_paths[index])
+
+    def show_media(self,p,expected_audio=False,sequence=None):
+        current=Path(p).resolve()
+        supported={'.png','.jpg','.jpeg','.webp','.gif','.heic','.avif','.mp4','.mov','.webm','.mp3','.wav','.m4a','.aac','.ogg'}
+        if sequence is None:
+            sequence=[current]
+            output=Path(self.cfg.get('output',ROOT/'Output')).resolve()
+            if current.is_relative_to(output) and not current.is_relative_to(self.library.root.resolve()):
+                try:
+                    siblings=[file for file in current.parent.iterdir()
+                              if file.suffix.lower() in supported and not file.is_symlink() and file.is_file()]
+                    sequence=sorted(siblings,key=lambda f:(f.stat().st_mtime_ns,f.name),reverse=True)
+                except OSError:pass
+        paths=list(dict.fromkeys(Path(f).resolve() for f in sequence if Path(f).suffix.lower() in supported))
+        if current not in paths:paths.insert(0,current)
+        self.set_review(paths,paths.index(current))
+        self.load_review_item(current,expected_audio)
+
+    def load_review_item(self,p,expected_audio=False):
         active=getattr(self,"fullscreen_dialog",None)
         if active is not None:active.reject();active.cleanup()
         self.expected_audio=expected_audio;self.inspected_source=None
         self.preview_starting=False;self.preview_status.clear();self.preview_status.setToolTip('')
         self.last=Path(p).resolve();self.player.stop();self.player.setSource(QUrl());self.filename.setText(self.last.name)
+        self.seek.setRange(0,0)
+        self.clock.setText('0:00 / 0:00')
         self.clear_view.setEnabled(True)
         self.preview_identity=self.file_identity(self.last)
         if self.preview_identity is None:
@@ -1856,6 +1907,7 @@ class Window(QMainWindow, KinoviUI):
         return None
 
     def clear_preview(self):
+        self.set_review([], -1)
         if hasattr(self,'last'):del self.last
         self.preview_identity=None
         self.player.stop()
@@ -1911,15 +1963,22 @@ class Window(QMainWindow, KinoviUI):
         if prompt.exec()!=QMessageBox.Yes or getattr(self,'last',None)!=path:return
         reason=blocked()
         if reason:return warn(reason)
+        paths,index=self.review_paths,self.review_index
         self.clear_preview()
         try:
             if items:self.library.set_trashed(items,True)
             elif not QFile(str(path)).moveToTrash():
                 raise OSError('Could not move the file to the Recycle Bin. Close other players and try again.')
         except Exception as error:
-            if path.is_file():self.show_media(path)
+            self.set_review(paths,index)
+            self.load_review_item(path)
             QMessageBox.warning(self,'Delete failed',str(error))
             return
+        remaining=[p for p in paths if p!=path]
+        if remaining:
+            index=min(index,len(remaining)-1)
+            self.set_review(remaining,index)
+            self.load_review_item(remaining[index])
         self.statusBar().showMessage('Moved '+path.name+' to '+destination,5000)
 
     def open_output(self):
