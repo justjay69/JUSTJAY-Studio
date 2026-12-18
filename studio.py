@@ -416,7 +416,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.5 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.6 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -1824,12 +1824,23 @@ class Window(QMainWindow, KinoviUI):
         self.set_review(paths,paths.index(current))
         self.load_review_item(current,expected_audio)
 
+    def preview_filename(self,path):
+        # Only use the library label for the indexed copy. Keep the real path for playback.
+        if path.is_relative_to(self.library.root.resolve()):
+            for asset in self.library.items:
+                if not asset.get('file'):continue
+                source=self.library.path(asset)
+                if source.name!=path.name or source.resolve()!=path:continue
+                label=str(asset.get('name') or '').strip() or Path(asset.get('original') or path.name).stem
+                return label if label.lower().endswith(path.suffix.lower()) else label+path.suffix
+        return path.name
+
     def load_review_item(self,p,expected_audio=False):
         active=getattr(self,"fullscreen_dialog",None)
         if active is not None:active.reject();active.cleanup()
         self.expected_audio=expected_audio;self.inspected_source=None
         self.preview_starting=False;self.preview_status.clear();self.preview_status.setToolTip('')
-        self.last=Path(p).resolve();self.player.stop();self.player.setSource(QUrl());self.filename.setText(self.last.name)
+        self.last=Path(p).resolve();self.player.stop();self.player.setSource(QUrl());self.filename.setTextFormat(Qt.PlainText);self.filename.setText(self.preview_filename(self.last))
         self.seek.setRange(0,0)
         self.clock.setText('0:00 / 0:00')
         self.clear_view.setEnabled(True)
@@ -1864,7 +1875,7 @@ class Window(QMainWindow, KinoviUI):
             self.player.setSource(QUrl.fromLocalFile(str(self.last)))
             if self.player.mediaStatus()!=QMediaPlayer.MediaStatus.InvalidMedia:self.player.play()
     def download_preview(self):
-        if hasattr(self,'last'):self.export_media([(self.last,None)],self)
+        if hasattr(self,'last'):self.export_media([(self.last,self.preview_filename(self.last)[:-len(self.last.suffix)])],self)
     def export_media(self,entries,parent,manifest=None):
         entries=list(entries)
         if not entries:return QMessageBox.information(parent,'Download','Select media first.')
@@ -1955,12 +1966,13 @@ class Window(QMainWindow, KinoviUI):
             destination='the Recycle Bin'
         else:return warn('This file is outside the managed outputs. Use Clear preview to unload it.')
         prompt=QMessageBox(self)
+        display=self.preview_filename(path)
         prompt.setWindowTitle('Delete previewed media')
         prompt.setTextFormat(Qt.PlainText)
-        prompt.setText(f'Move {path.name} to {destination}?')
+        prompt.setText(f'Move {display} to {destination}?')
         prompt.setInformativeText(str(path)+'\n\nProject files and generation history will be kept.')
         if self.preview_identity is None:
-            prompt.setText(f'Move the entry for {path.name} to Library Trash?')
+            prompt.setText(f'Move the entry for {display} to Library Trash?')
             prompt.setInformativeText('The file is unavailable. Only the library entry will change.')
         prompt.setStandardButtons(QMessageBox.Yes|QMessageBox.Cancel)
         prompt.setDefaultButton(QMessageBox.Cancel)
@@ -1983,7 +1995,7 @@ class Window(QMainWindow, KinoviUI):
             index=min(index,len(remaining)-1)
             self.set_review(remaining,index)
             self.load_review_item(remaining[index])
-        self.statusBar().showMessage('Moved '+path.name+' to '+destination,5000)
+        self.statusBar().showMessage('Moved '+display+' to '+destination,5000)
 
     def open_output(self):
         if hasattr(self,'last'):QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last)))

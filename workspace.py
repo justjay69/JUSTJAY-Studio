@@ -100,8 +100,8 @@ def find_manifest(media, output_folder):
 
 import re
 
-def safe_name(value):
-    value=re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', str(value)).strip(' .')[:100].rstrip(' .')
+def safe_name(value,limit=100):
+    value=re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', str(value)).strip(' .')[:limit].rstrip(' .')
     return value or 'Creation'
 
 NUMBER_DB = Path(__file__).resolve().with_name('creation_numbers.sqlite3')

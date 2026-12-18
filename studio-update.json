@@ -1,13 +1,13 @@
 {
   "format": 1,
-  "version": "0.8.5",
-  "notes": "New outputs keep the model name and add a six-digit number across date folders. Custom names and matching JSON files are supported. Existing files stay unchanged.",
+  "version": "0.8.6",
+  "notes": "Library previews and Save As now show the library name, such as W1.2_817737.mp4. Previous, Next and deletion prompts use it too. No media files are renamed.",
   "files": {
     "alpha_ui.py": "15db7aa24f94e33960e813c68ad0b9daec2533573f6e79926a28a8d5ce96a269",
     "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
-    "export_media.py": "e72aead3d07634743ca35f02083dc622ef805bd3d823a5ae683f39111884a311",
+    "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
     "kinovi.py": "cde2c48c706c3a7860a7d76774f2897a95ec6cfcdd45725189e4f36fcad4634e",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
     "kinovi_ui.py": "eb71bc124a127919bdd174238733af5492bafe71482977f323b6b1e9a9e82ce0",
@@ -16,13 +16,13 @@
     "picker.py": "8285a5f0ff4b598cf5af8b9109dbae7c434a565331957bef7eccf5f5bc0260a9",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "f550b9e99615576cdd294c4b6e265770baab13bc2e5f7d9430868d24d847de5b",
+    "studio.py": "2a9bbead2b8f1c32ecec01810b5f54880e7fa3707fb5519d95c1e81c5e575df6",
     "studio_caption.py": "1dc200f552988c2e4d7bf017da19d339d59ead1993fd8ba31788c1c330642e8b",
-    "studio_updates.py": "50e932178c6cbf860f06abce4a8381f6dc27a49a8a5906d2e1fec96b7eceb266",
+    "studio_updates.py": "e0b960e83dc3749038d17c686ad4b40afb0615e99c6b1e4b864a24e1a2cace1d",
     "thumbnails.py": "4ceb52b6ba1aa8f4a5a4440ffb89abd97b5660b64551f3f2ef03c1e867c0d83e",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "7e2b04f57808fc2ea284c6f1cc53937e836d7f7d0869403cea52871885c456e1",
-    "workspace.py": "aff1ea33dba773ba4110329972ca551860428e39dba267844d5bd569af69a644"
+    "workbench.py": "ebbcd1edf063d20d2b1a3c9228cbedca2c34c69f0f62881635bf994b979324df",
+    "workspace.py": "d7ae65f2f4f88353526adc9d204a03f36a992dc4ab8910bccb7ee10277f9c4c6"
   }
 }

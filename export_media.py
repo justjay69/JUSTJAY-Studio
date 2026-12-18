@@ -5,7 +5,10 @@ from workspace import safe_name
 
 def export_name(source, name=None):
     p=Path(source)
-    stem=safe_name(name or p.stem)
+    name=name or p.stem
+    if name.lower().endswith(p.suffix.lower()) and p.suffix and name!=p.stem:
+        name=name[:-len(p.suffix)]
+    stem=safe_name(name,limit=140)
     if stem.upper().split('.')[0] in {'CON','PRN','AUX','NUL',*(f'COM{i}' for i in range(1,10)),*(f'LPT{i}' for i in range(1,10))}:stem='_'+stem
     return stem+p.suffix
 
