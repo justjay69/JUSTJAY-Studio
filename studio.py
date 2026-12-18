@@ -22,7 +22,7 @@ from optimization import prepare_image
 from thumbnails import VideoThumbnails
 from reference_thumbnails import reference_key, duration_label, read_video_reference, read_audio_reference
 from concurrent.futures import ThreadPoolExecutor
-from workspace import Library, write_json, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
+from workspace import Library, write_json, publish_new, save_creation, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
 from urllib.parse import quote, urlparse, urljoin
 import requests, keyring, jsonschema
 from PySide6.QtCore import Qt, QEvent, QThread, Signal, QUrl, QTimer, QSize, QStringListModel, qInstallMessageHandler
@@ -416,7 +416,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.4 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.5 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -464,7 +464,7 @@ class Window(QMainWindow, KinoviUI):
         more.setMenu(menu);ca.addWidget(more);ca.addStretch()
         self.naming_panel=QWidget();nl=QVBoxLayout(self.naming_panel);nl.setContentsMargins(0,0,0,0);nl.setSpacing(3);l.addWidget(self.naming_panel)
         self.creation_name=QLineEdit();self.creation_name.setPlaceholderText('Creation name (optional — automatic if blank)');nl.addWidget(self.creation_name)
-        naming=QHBoxLayout();nl.addLayout(naming);self.date_folders=QCheckBox('Date folders');self.date_folders.setChecked(self.cfg.get('date_folders',True));naming.addWidget(self.date_folders);self.name_template=QLineEdit(self.cfg.get('name_template','{name}'));self.name_template.setToolTip('Filename template: {name}, {model}, {date}');naming.addWidget(self.name_template);naming.addWidget(QLabel('Filename template'))
+        naming=QHBoxLayout();nl.addLayout(naming);self.date_folders=QCheckBox('Date folders');self.date_folders.setChecked(self.cfg.get('date_folders',True));naming.addWidget(self.date_folders);self.name_template=QLineEdit(self.cfg.get('name_template','{name}'));self.name_template.setToolTip('Use {name}, {model}, {date}. Studio includes the model and adds a unique six-digit number.');naming.addWidget(self.name_template);naming.addWidget(QLabel('Filename template'))
         prompt_header=QHBoxLayout();l.addLayout(prompt_header);prompt_header.addWidget(section_label('Prompt'));prompt_header.addStretch();self.naming_toggle=QPushButton("Filename");self.naming_toggle.setCheckable(True);self.naming_toggle.toggled.connect(self.naming_panel.setVisible);prompt_header.addWidget(self.naming_toggle);expand=QPushButton('Expand');expand.setToolTip('Open a larger prompt editor');expand.clicked.connect(self.expand_prompt);prompt_header.addWidget(expand);clear=QPushButton("Clear");clear.setToolTip("Clear prompt text only (Ctrl+Z to undo)");clear.clicked.connect(self.clear_prompt);prompt_header.addWidget(clear);self.prompt=ReferenceEditor();self.prompt.setPlaceholderText('Describe your scene… Type @ to insert a reference.');self.prompt.setMinimumHeight(110);self.prompt.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding);l.addWidget(self.prompt,1);self.counter=QLabel('0 characters');self.prompt.textChanged.connect(lambda:self.counter.setText(f'{len(self.prompt.toPlainText())} characters'));prompt_header.insertWidget(1,self.counter)
         self.settings_panel=QWidget();settings_layout=QVBoxLayout(self.settings_panel);settings_layout.setContentsMargins(8,0,8,4);settings_layout.setSpacing(3);settings_layout.addWidget(section_label("Model settings"));self.options=CompactSettings();self.form=self.options;settings_layout.addWidget(self.options);left_column_layout.addWidget(self.settings_panel,0)
         self.budget=QLineEdit(str(self.cfg.get('budget',1)));self.budget.setPlaceholderText('Fixed USD limit');self.budget.setToolTip('Maximum authorized charge in USD')
@@ -694,7 +694,7 @@ class Window(QMainWindow, KinoviUI):
         if QMessageBox.question(self,'Vivix paid generation',vivix_cost_label(pricing)+'\nSubmit directly to Vivix? Provider charges apply; no Studio price limit.')!=QMessageBox.Yes:return
         a=Vivix(self.vkey);out=self.output();date=time.strftime('%Y-%m-%d');name=self.creation_name.text().strip() or VIVIX_MODELS[body['model']];dest=out/date if self.date_folders.isChecked() else out;dest.mkdir(parents=True,exist_ok=True);base=(self.name_template.text() or '{name}').replace('{name}',name).replace('{model}',VIVIX_MODELS[body['model']]).replace('{date}',date);opt=self.optimize_images.isChecked();uid=str(uuid.uuid4());self.active_title=name+' • Vivix';self.active_status='Submitting';self.last_request=safe_request(body)
         def work(status):
-            manifest=job_folder(out,'Pending')/(uid+'.json');record={'provider':'vivix','pricing_estimate':pricing,'creation_name':name,'output_folder':str(dest),'output_root':str(out),'filename_base':base,'request':body,'endpoint':'/v1/videos/jobs','project':project,'references':[str(p) for _,_,p in refs],'started_at':time.time()};write_json(manifest,record)
+            manifest=job_folder(out,'Pending')/(uid+'.json');record={'creation_id':uid,'filename_model':VIVIX_MODELS[body['model']],'provider':'vivix','pricing_estimate':pricing,'creation_name':name,'output_folder':str(dest),'output_root':str(out),'filename_base':base,'request':body,'endpoint':'/v1/videos/jobs','project':project,'references':[str(p) for _,_,p in refs],'started_at':time.time()};write_json(manifest,record)
             try:
                 def upload(p,k):
                     status('Uploading Vivix '+k.lower()+' reference')
@@ -717,10 +717,10 @@ class Window(QMainWindow, KinoviUI):
                 time.sleep(1)
             result=a.poll(id);record['response']=result;write_json(manifest,record)
         if result.get('status')!='succeeded':raise RuntimeError('Vivix job '+str(result.get('status'))+': '+str(result.get('error')))
-        dest=Path(record['output_folder']);dest.mkdir(parents=True,exist_ok=True);stem=creation_stem(dest,record['filename_base']);p=dest/(stem+'.mp4');tmp=p.with_suffix('.mp4.part')
-        try:a.download(result['video_url'],tmp);tmp.replace(p)
+        dest=Path(record['output_folder']);dest.mkdir(parents=True,exist_ok=True);stem=creation_stem(dest,record['filename_base'],record);p=dest/(stem+'.mp4');tmp=p.with_name(uuid.uuid4().hex+'.part')
+        try:a.download(result['video_url'],tmp);publish_new(tmp,p)
         finally:tmp.unlink(missing_ok=True)
-        record.update(outputs=[str(p)],completed_at=time.time());write_json(dest/(stem+'.json'),record);manifest.unlink(missing_ok=True)
+        record.update(outputs=[str(p)],completed_at=time.time());save_creation(dest/(stem+'.json'),record);manifest.unlink(missing_ok=True)
         return [str(p)],{**result,'provider':'vivix','pricing_estimate':record.get('pricing_estimate')},False
     def clear_prompt(self):
         self.prompt.picker.hide()
@@ -2046,10 +2046,10 @@ class Window(QMainWindow, KinoviUI):
         if q.get('expires_at',time.time()+1)<time.time():self.invalidate();return self.note('Quote expired. Request a new quote.')
         ep=self.endpoint();out=self.output();a=API(self.key)
         if QMessageBox.question(self,'Authorize generation',f"Estimated ${q.get('cost_usd')}; validated maximum ${q.get('max_cost_usd')}; your authorized limit ${b}. Submit paid job?")!=QMessageBox.Yes:return
-        project=self.project_data();started_at=time.time();name=self.creation_name.text().strip() or model_name(self.current);date=time.strftime('%Y-%m-%d');template=self.name_template.text() or '{name}';base=template.replace('{name}',name).replace('{model}',model_name(self.current)).replace('{date}',date);dest=out/date if self.date_folders.isChecked() else out;self.cfg.update(date_folders=self.date_folders.isChecked(),name_template=template);self.active_title=name+' • '+model_name(self.current)+' • '+str(project['settings'].get('duration_seconds',''))+'s • '+str(project['settings'].get('resolution',''))+' • $'+str(q.get('cost_usd'));self.active_title+=' • Audio '+('ON' if any(project['settings'].get(k) is True for k in ('audio','generate_audio','enable_audio','sound')) else 'OFF requested' if any(project['settings'].get(k) is False for k in ('audio','generate_audio','enable_audio','sound')) else 'AUTO / unspecified');self.active_status='Submitting'
+        project=self.project_data();started_at=time.time();name=self.creation_name.text().strip() or model_name(self.current);date=time.strftime('%Y-%m-%d');filename_model=model_name(self.current);template=self.name_template.text() or '{name}';base=template.replace('{name}',name).replace('{model}',model_name(self.current)).replace('{date}',date);dest=out/date if self.date_folders.isChecked() else out;self.cfg.update(date_folders=self.date_folders.isChecked(),name_template=template);self.active_title=name+' • '+model_name(self.current)+' • '+str(project['settings'].get('duration_seconds',''))+'s • '+str(project['settings'].get('resolution',''))+' • $'+str(q.get('cost_usd'));self.active_title+=' • Audio '+('ON' if any(project['settings'].get(k) is True for k in ('audio','generate_audio','enable_audio','sound')) else 'OFF requested' if any(project['settings'].get(k) is False for k in ('audio','generate_audio','enable_audio','sound')) else 'AUTO / unspecified');self.active_status='Submitting'
         self.invalidate();body={**p,'max_cost':b};self.last_request=safe_request(body);uid=str(uuid.uuid4());reference_paths=[str(path) for _,_,path in self.refs]
         def work(s):
-            manifest=job_folder(out,'Pending')/(uid+'.json');record={'creation_name':name,'output_folder':str(dest),'output_root':str(out),'filename_base':base,'request':body,'endpoint':ep,'idempotency_key':uid,'references':reference_paths,'project':project,'started_at':started_at};write_json(manifest,record);s('Submitting generation: '+json.dumps({'endpoint':ep,'model':body['model'],'pricing_mode':'endpoint_validation','max_cost':body['max_cost'],'quoted_maximum':q.get('max_cost_usd'),'estimate':q.get('cost_usd')}))
+            manifest=job_folder(out,'Pending')/(uid+'.json');record={'creation_id':uid,'filename_model':filename_model,'creation_name':name,'output_folder':str(dest),'output_root':str(out),'filename_base':base,'request':body,'endpoint':ep,'idempotency_key':uid,'references':reference_paths,'project':project,'started_at':started_at};write_json(manifest,record);s('Submitting generation: '+json.dumps({'endpoint':ep,'model':body['model'],'pricing_mode':'endpoint_validation','max_cost':body['max_cost'],'quoted_maximum':q.get('max_cost_usd'),'estimate':q.get('cost_usd')}))
             s('Request settings: '+json.dumps(safe_request(body)));record['quote']=q;write_json(manifest,record)
             try:
                 fresh=a.call('POST',ep,json={**body,'validate':True});record['preflight']=fresh;write_json(manifest,record);s('Final validation: '+json.dumps(fresh))
@@ -2080,15 +2080,15 @@ class Window(QMainWindow, KinoviUI):
         if result.get('status') in ('failed','canceled','cancelled'):
             if record.get('output_root'):move_job(manifest,record,record['output_root'],'Failed')
             raise RuntimeError(json.dumps(result))
-        files=[];dest=Path(record.get('output_folder',manifest.parent));stem=creation_stem(dest,record.get('filename_base',manifest.stem));items=result.get('results') or result.get('data') or []
+        files=[];dest=Path(record.get('output_folder',manifest.parent));stem=creation_stem(dest,record.get('filename_base',manifest.stem),record);items=result.get('results') or result.get('data') or []
         for i,item in enumerate(result.get('results') or result.get('data') or []):
             ext=mimetypes.guess_extension(item.get('content_type','')) or ('.mp4' if 'video' in record['endpoint'] else '.png');p=dest/(stem+(f'_{i+1}' if len(items)>1 else '')+ext)
-            tmp=p.with_name(p.name+'.part')
+            tmp=p.with_name(uuid.uuid4().hex+'.part')
             try:
                 if item.get('url'):a.download(item['url'],tmp)
                 elif item.get('b64_json'):tmp.write_bytes(base64.b64decode(item['b64_json']))
                 else:continue
-                tmp.replace(p);files.append(str(p))
+                publish_new(tmp,p);files.append(str(p))
             except Exception:
                 tmp.unlink(missing_ok=True)
                 for f in files:Path(f).unlink(missing_ok=True)
@@ -2096,7 +2096,7 @@ class Window(QMainWindow, KinoviUI):
                 raise
         record.update(response=result,outputs=files,completed_at=time.time());
         if files:
-            target=dest/(stem+'.json');write_json(target,record);
+            target=dest/(stem+'.json');save_creation(target,record);
             if target!=manifest:manifest.unlink(missing_ok=True)
         else:write_json(manifest,record)
         return files,result,any(record.get('request',{}).get(k) is True for k in ('audio','generate_audio','enable_audio','sound'))

@@ -1,5 +1,6 @@
 """Local workspace storage; no network or database."""
-import json, hashlib, shutil, uuid
+import json, hashlib, shutil, uuid, os, secrets, sqlite3
+from contextlib import closing
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -103,13 +104,51 @@ def safe_name(value):
     value=re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', str(value)).strip(' .')[:100].rstrip(' .')
     return value or 'Creation'
 
-def creation_stem(folder, name):
-    folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
-    name=safe_name(name)
-    for i in range(1,100000):
-        stem=f'{name}_{i:03d}'
-        if not any(folder.glob(stem+'.*')) and not any(folder.glob(stem+'_*')):return stem
-    raise RuntimeError('No available filename')
+NUMBER_DB = Path(__file__).resolve().with_name('creation_numbers.sqlite3')
+
+def creation_stem(folder, name, record):
+    """Reserve a six-digit number across all output folders and Studio processes."""
+    folder=Path(folder)
+    folder.mkdir(parents=True,exist_ok=True)
+    model=record.get('filename_model') or (record.get('project') or {}).get('model') or (record.get('request') or {}).get('model')
+    base=safe_name(name)
+    if model:
+        label=safe_name(model)
+        if not re.search(r'(?<![a-z0-9])'+re.escape(label)+r'(?![a-z0-9])',base,re.I):
+            prefix=base[:max(0,99-len(label))].rstrip(' ._')
+            base=prefix+'_'+label if prefix else label
+    with closing(sqlite3.connect(str(NUMBER_DB),timeout=10)) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS issued (number INTEGER PRIMARY KEY)')
+        for _ in range(256):
+            number=100000+secrets.randbelow(900000)
+            stem=f'{base}_{number}'
+            # A unique database key reserves the number even during simultaneous saves.
+            with db:
+                if not db.execute('INSERT OR IGNORE INTO issued VALUES (?)',(number,)).rowcount:
+                    continue
+            key=stem.casefold()
+            if any(f.name.casefold().startswith((key+'.',key+'_')) for f in folder.iterdir()):
+                continue
+            record.setdefault('creation_id',str(uuid.uuid4()))
+            record['filename_number']=number
+            return stem
+    raise RuntimeError('Could not reserve a unique output number. No files were overwritten.')
+
+def publish_new(tmp, target):
+    """Commit a finished file without replacing an existing destination."""
+    if os.name=='nt':
+        tmp.rename(target)  # Windows fails if the destination already exists.
+    else:
+        os.link(tmp,target)
+        tmp.unlink()
+
+def save_creation(target, record):
+    tmp=target.with_name(target.name+'.'+uuid.uuid4().hex+'.part')
+    try:
+        tmp.write_text(json.dumps(record,indent=2,ensure_ascii=False),encoding='utf-8')
+        publish_new(tmp,target)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 def job_folder(root,state):
     p=Path(root)/'Jobs'/state;p.mkdir(parents=True,exist_ok=True);return p
@@ -123,14 +162,17 @@ def move_job(path,record,root,state):
 def copy_creation(manifest,folder,name,rename=False):
     manifest=Path(manifest);record=read_json(manifest);files=output_paths(manifest,record)
     if not files or len(files)!=len(record.get('outputs',[])):raise ValueError('Missing output files')
-    folder=Path(folder);stem=creation_stem(folder,name);created=[]
+    folder=Path(folder);stem=creation_stem(folder,name,record);created=[]
     try:
         for i,src in enumerate(files):
             dst=folder/(stem+(f'_{i+1}' if len(files)>1 else '')+src.suffix)
-            shutil.copy2(src,dst);created.append(dst)
+            with src.open('rb') as source, dst.open('xb') as output:
+                created.append(dst)
+                shutil.copyfileobj(source,output)
+            shutil.copystat(src,dst)
         record['outputs']=[str(p.resolve()) for p in created];record['creation_name']=name
         if isinstance(record.get('project'),dict):record['project']['creation_name']=name
-        target=folder/(stem+'.json');write_json(target,record)
+        target=folder/(stem+'.json');save_creation(target,record)
     except Exception:
         for p in created:p.unlink(missing_ok=True)
         raise

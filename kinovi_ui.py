@@ -7,7 +7,7 @@ from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QComboBox, QDialog, QVBoxLayout, QPlainTextEdit, QPushButton, QFormLayout, QLabel
 from kinovi import Kinovi, SERVICE, build_inputs
 from kinovi_options import valid_value, options_plan, presentation_schema, duration_spec, duration_metadata
-from workspace import write_json, job_folder, move_job, creation_stem
+from workspace import write_json, publish_new, save_creation, job_folder, move_job, creation_stem
 from optimization import prepare_image
 
 ROOT=Path(__file__).resolve().parent
@@ -158,7 +158,7 @@ class KinoviUI:
         if time.monotonic()-q['time']>300:self.invalidate();return self.note('Quote expired. Validate live credits again.')
         if QMessageBox.question(self,'Kinovi paid generation',f'Estimated {q["credits"]:g} credits. Maximum at submission: {q["cap"]} credits. Usage-based final charges may differ. Submit now?')!=QMessageBox.Yes:return
         key=self.kkey;out=self.output();date=time.strftime('%Y-%m-%d');name=self.creation_name.text().strip() or q['model'];dest=out/date if self.date_folders.isChecked() else out;base=(self.name_template.text() or '{name}').replace('{name}',name).replace('{model}',q['model']).replace('{date}',date);project=self.project_data();uid=str(uuid.uuid4());self.active_title=name+' • Kinovi';self.active_status='Submitting';self.kinovi_quote=None
-        record={'provider':'kinovi','creation_name':name,'output_folder':str(dest),'output_root':str(out),'filename_base':base,'request':{'model':q['model'],'inputs':q['inputs'],'prompt':project['prompt'],'maxCredits':q['cap']},'pricing_estimate':{'credits':q['credits']},'project':project,'references':[str(p) for _,_,p in self.refs],'started_at':time.time()}
+        record={'creation_id':uid,'filename_model':q['model'],'provider':'kinovi','creation_name':name,'output_folder':str(dest),'output_root':str(out),'filename_base':base,'request':{'model':q['model'],'inputs':q['inputs'],'prompt':project['prompt'],'maxCredits':q['cap']},'pricing_estimate':{'credits':q['credits']},'project':project,'references':[str(p) for _,_,p in self.refs],'started_at':time.time()}
         def work(status):
             manifest=job_folder(out,'Pending')/(uid+'.json');write_json(manifest,record)
             try:
@@ -178,7 +178,7 @@ class KinoviUI:
             result=a.poll(tid);result['taskId']=tid;record['response']=result;write_json(manifest,record)
             if result.get('status') not in ('waiting','generating','queued','processing','success','fail'):raise RuntimeError('Unknown Kinovi task state; resume later or inspect dashboard.')
         if result['status']=='fail':raise RuntimeError('Kinovi task failed: '+str(result.get('error')))
-        dest=Path(record['output_folder']);dest.mkdir(parents=True,exist_ok=True);stem=creation_stem(dest,record['filename_base']);files=[]
+        dest=Path(record['output_folder']);dest.mkdir(parents=True,exist_ok=True);stem=creation_stem(dest,record['filename_base'],record);files=[]
         outputs=result.get('output') or []
         if not outputs:raise RuntimeError('Kinovi completed without downloadable assets')
         allowed={'.png','.jpg','.jpeg','.webp','.gif','.avif','.mp4','.mov','.webm','.wav','.mp3','.m4a','.aac','.ogg'}
@@ -187,10 +187,10 @@ class KinoviUI:
                 check_stop();url=item['url'];ext=Path(urlparse(url).path).suffix.lower()
                 if ext not in allowed:ext={'image/png':'.png','image/jpeg':'.jpg','video/mp4':'.mp4','audio/wav':'.wav','audio/mpeg':'.mp3','image/webp':'.webp'}.get(item.get('mediaType'))
                 if not ext:raise RuntimeError('Unsupported output type: '+str(item.get('mediaType')))
-                p=dest/(stem+(f'_{i+1}' if len(outputs)>1 else '')+ext);tmp=p.with_suffix(p.suffix+'.part')
-                try:a.download(url,tmp);tmp.replace(p);files.append(str(p))
+                p=dest/(stem+(f'_{i+1}' if len(outputs)>1 else '')+ext);tmp=p.with_name(uuid.uuid4().hex+'.part')
+                try:a.download(url,tmp);publish_new(tmp,p);files.append(str(p))
                 finally:tmp.unlink(missing_ok=True)
-            record.update(outputs=files,completed_at=time.time());write_json(dest/(stem+'.json'),record);manifest.unlink(missing_ok=True)
+            record.update(outputs=files,completed_at=time.time());save_creation(dest/(stem+'.json'),record);manifest.unlink(missing_ok=True)
         except Exception:
             for f in files:Path(f).unlink(missing_ok=True)
             raise
