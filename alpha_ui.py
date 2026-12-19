@@ -67,6 +67,20 @@ def install(o):
     o.prompt.setPlaceholderText('Describe your scene, camera movement and dialogue…')
     o.shell.top.setSpacing(10)
 
+def hidden_models(cfg,provider):
+    # Older releases shared one list between MartLLM and Kinovi.
+    legacy=[] if provider=='vivix' else cfg.get('hidden_models',[])
+    return set(cfg.get('hidden_by_provider',{}).get(provider,legacy))
+
+def save_hidden(o,provider,ids):
+    previous=o.cfg.get('hidden_by_provider')
+    o.cfg['hidden_by_provider']={**(previous or {}),provider:sorted(ids)}
+    try:o.kinovi_save()
+    except OSError:
+        if previous is None:o.cfg.pop('hidden_by_provider',None)
+        else:o.cfg['hidden_by_provider']=previous
+        raise
+
 def browse(o, vivix, model_type, rate, mode_of, audio_match):
     d=QDialog(o)
     d.setWindowTitle('JUSTJAY Studio  /  Models')
@@ -121,7 +135,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     opts.addWidget(sort)
     hidden=QCheckBox('Show hidden')
     hidden.setChecked(False)
-    opts.addWidget(hidden)
+    hidden.setToolTip('Include hidden models in the current results')
     manage=QPushButton('Manage models')
     opts.addWidget(manage)
     manage.clicked.connect(lambda:(o.manage_models(),fill()))
@@ -170,6 +184,10 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     info.setTextInteractionFlags(Qt.TextSelectableByMouse)
     scroll.setWidget(info)
     panel.addWidget(scroll,1)
+    visibility=QPushButton('Hide model')
+    visibility.setObjectName('visibilityToggle')
+    visibility.setCursor(Qt.PointingHandCursor)
+    panel.addWidget(visibility)
     favorite_button=QPushButton()
     favorite_button.setObjectName('favoriteToggle')
     favorite_button.setCursor(Qt.PointingHandCursor)
@@ -179,7 +197,10 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     panel.addWidget(choose)
     footer=label('')
     footer.setWordWrap(True)
-    layout.addWidget(footer)
+    bottom=QHBoxLayout()
+    bottom.addWidget(footer,1)
+    bottom.addWidget(hidden)
+    layout.addLayout(bottom)
     keys={'mart':'key','kinovi':'kkey'}
     retries={}
     for code,title in [('mart','MartLLM'),('kinovi','Kinovi')]:
@@ -213,6 +234,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         item=listing.currentItem()
         choose.setEnabled(bool(item))
         favorite_button.setVisible(bool(item))
+        visibility.setVisible(bool(item))
         if not item:
             source.setText('')
             missing=missing_catalogs()
@@ -229,6 +251,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         unit,extra=prices(o,p,m,rate)
         lines=[m['id'],unit,*extra]
         scroll.verticalScrollBar().setValue(0)
+        visibility.setText('Unhide model' if m['id'] in hidden_models(o.cfg,p) else 'Hide model')
         favorite_button.setText('★  Remove favorite' if m['id'] in o.cfg.get('favorites',[]) else '☆  Add favorite')
         info.setText('\n\n'.join(lines))
     def toggle_star(mid):
@@ -253,6 +276,24 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         item=listing.currentItem()
         if item:toggle_star(item.data(0,Qt.UserRole)[1]['id'])
     favorite_button.clicked.connect(toggle_current)
+    def toggle_visibility():
+        item=listing.currentItem()
+        if not item:return
+        p,m=item.data(0,Qt.UserRole)
+        row=listing.indexOfTopLevelItem(item)
+        top=listing.verticalScrollBar().value()
+        ids=hidden_models(o.cfg,p)
+        ids.symmetric_difference_update([m['id']])
+        try:save_hidden(o,p,ids)
+        except OSError as e:
+            QMessageBox.warning(d,'Could not save model visibility',str(e))
+            return
+        # Rebuild the picker only. Hiding a model must not replace a live draft.
+        fill()
+        if not hidden.isChecked() and listing.topLevelItemCount():
+            listing.setCurrentItem(listing.topLevelItem(min(row,listing.topLevelItemCount()-1)))
+        listing.verticalScrollBar().setValue(top)
+    visibility.clicked.connect(toggle_visibility)
     def fill(*_):
         old=listing.currentItem()
         key=(o.provider,(o.model.currentData() or {}).get('id'))
@@ -262,6 +303,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         listing.clear()
         terms=search.text().casefold().split()
         manage.setVisible(provider.currentData()==o.provider and o.provider!='vivix')
+        hidden_sets={p:hidden_models(o.cfg,p) for p in names}
         matches=[]
         column,descending=divmod(sort.currentIndex(),2)
         recent=o.cfg.get('recent',[])
@@ -274,7 +316,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
                 if mode.currentIndex() and mode_of(m)!=mode.currentText():continue
                 if audio.currentIndex() and not audio_match({**m,**(o.model_cache.get(m['id'],{}) if p=='mart' else {})},audio.currentText()):continue
                 mid=m['id']
-                if p!='vivix' and mid in o.hidden_ids() and not hidden.isChecked():continue
+                if mid in hidden_sets[p] and not hidden.isChecked():continue
                 title=str(m.get('display_name') or mid.replace('-',' '))
                 fav=mid in o.cfg.get('favorites',[])
                 if favorites.isChecked() and not fav:continue
@@ -297,7 +339,8 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         for title,provider_name,media,shown,unstarred,p,m,_cost in matches:
             mid=m['id']
             fav=not unstarred
-            item=QTreeWidgetItem([title,provider_name,media,shown])
+            label_text=('[Hidden]  ' if mid in hidden_sets[p] else '')+title
+            item=QTreeWidgetItem([label_text,provider_name,media,shown])
             item.setData(0,Qt.UserRole,(p,m))
             item.setToolTip(0,mid)
             listing.addTopLevelItem(item)
@@ -331,7 +374,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         # Preserve filters whenever the requested row is already available.
         def index():
             return next((i for i in range(o.model.count()) if (o.model.itemData(i) or {}).get('id')==m['id']),-1)
-        if p!='vivix' and m['id'] in o.hidden_ids():
+        if p!='vivix' and m['id'] in hidden_models(o.cfg,p):
             with QSignalBlocker(o.show_hidden):o.show_hidden.setChecked(True)
         if p!='vivix' and (p!=o.provider or index()<0):
             for w in (o.kind,o.mode,o.audio_filter,o.sort,o.search):

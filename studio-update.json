@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "version": "0.8.13",
-  "notes": "Audio files now show a waveform and duration in the Media Library. Existing clips are processed locally when you browse them.",
+  "version": "0.8.14",
+  "notes": "Hide or unhide a model directly above the favorite button. Use Show hidden at the bottom of the picker to restore hidden models. Visibility is saved per provider.",
   "files": {
-    "alpha_ui.py": "30254046a2ad4c657893dde0535b0436554e7b5861bcd2cee9cc923b35d172c4",
+    "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "c04b2edef884302d04d68a28e61a3cb45dd1742b4371e72f9547df4e26aff94f",
+    "studio.py": "5c9a7b2d173a0328d32e7c5777fa8a29158b904639597c36c93c49d66541b191",
     "studio_caption.py": "639df41378a7eac56ea3f505d9069e93e1805a62ca63738027acebc7879e2a16",
-    "studio_updates.py": "32f12fab6b9eaf2fe1b36eb0990c13dfa9051aea34be8f67292c2cf88aa8f76e",
+    "studio_updates.py": "590ffa48de3a134c0fbd7f5d44abc7100f596c0be43804d2785c6df5287d0519",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "fc31f83fb66a70d48b96fc484eb8ac84eadd9d5c84a5c4bd7fca9f92b013a1dd",
+    "workbench.py": "ae427ed4d1bb60bb105362277cd4ca5dbaa0074079dc8df34280d8560e1f986a",
     "workspace.py": "d7ae65f2f4f88353526adc9d204a03f36a992dc4ab8910bccb7ee10277f9c4c6"
   }
 }
