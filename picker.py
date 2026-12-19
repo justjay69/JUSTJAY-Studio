@@ -42,6 +42,13 @@ def price_info(o,p,m,rate):
         if not values:return 'See rates',[],None
         base=min(v for k,v in values)
         return f'From ${base:g}/s', ['Configured base estimates']+[f'{k}    ${v:g}/s' for k,v in values]+['Reference charges may apply.'],rate_key(base,'s')
+    if m.get('_public_rate'):
+        value,unit,source=m['_public_rate']
+        short='s' if unit=='second' else unit
+        detail=['Kinovi public starting rate · USD']
+        if source!=mid:detail.append('Lowest listed mode: '+source)
+        detail.append('Settings and references may change the cost. Validate live credits before generating.')
+        return f'From ${value:g}/{short}',detail,rate_key(value,unit)
     data=m.get('pricing')
     if not isinstance(data,dict):data={}
     for record in (data,m):

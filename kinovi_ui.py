@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 import keyring
 from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QComboBox, QDialog, QVBoxLayout, QPlainTextEdit, QPushButton, QFormLayout, QLabel
-from kinovi import Kinovi, SERVICE, build_inputs
+from kinovi import Kinovi, SERVICE, build_inputs, public_rates, attach_public_rates
 from kinovi_options import valid_value, options_plan, presentation_schema, duration_spec, duration_metadata
 from workspace import write_json, publish_new, save_creation, job_folder, move_job, creation_stem
 from optimization import prepare_image
@@ -26,7 +26,9 @@ class KinoviUI:
         key=self.kkey
         self.info.setText('Loading live Kinovi catalog…')
         def work(status):
-            a=Kinovi(key).connect();return a.catalog(),a.call('get_account')
+            a=Kinovi(key).connect()
+            models,account=a.catalog(),a.call('get_account')
+            return attach_public_rates(models,public_rates()),account
         def done(x):
             if self.provider!='kinovi' or self.kkey!=key:return
             self.remember_creative_settings()
@@ -115,7 +117,9 @@ class KinoviUI:
                 button.clicked.connect(dialog.exec);self.form.addRow('Optional',button)
             if not main and not extra:
                 label=QLabel('Provider defaults');label.setToolTip('No editable creative settings in this model contract.');self.form.addRow('Settings',label)
-            self.info.setText(f'Kinovi · {m["type"].title()} · live credit quote required · model-specific schema')
+            from picker import prices
+            shown=prices(self,'kinovi',m,None)[0]
+            self.info.setText(f'Kinovi · {m["type"].title()} · {shown} · Validate live credits for your settings')
             if self.pending_restore and self.pending_restore.get('provider')=='kinovi' and self.pending_restore.get('model')==mid:
                 pending=self.pending_restore;self.pending_restore=None;self.restore_values(pending.get('settings',{}))
             self.invalidate()

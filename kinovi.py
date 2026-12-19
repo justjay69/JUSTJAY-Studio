@@ -185,3 +185,72 @@ def build_inputs(schema,values,prompt,refs,upload,model_id=None):
         urls=[upload(p) for p in paths];inputs[k]=urls if props[k]['type']=='array' else urls[0]
     jsonschema.validate(inputs,schema)
     return inputs
+
+# Read only the public Model / Maker / Unit / From table. Never send MCP headers.
+from html.parser import HTMLParser
+
+class _RateTable(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.cells=[]
+        self.cell=None
+        self.rates={}
+        self.conflicts=set()
+
+    def handle_starttag(self,tag,attrs):
+        if tag=='tr':self.cells=[]
+        if tag=='td':self.cell=[]
+
+    def handle_data(self,data):
+        if self.cell is not None and data.strip():self.cell.append(data.strip())
+
+    def handle_endtag(self,tag):
+        if tag=='td' and self.cell is not None:
+            self.cells.append(self.cell)
+            self.cell=None
+        if tag!='tr' or len(self.cells)!=4:return
+        model,_,units,amount=self.cells
+        if len(model)<2:return
+        unit=' '.join(units).removeprefix('Unit ').removeprefix('per ').lower()
+        if unit not in ('second','image','1k tokens','4 images','run','minute','video'):return
+        price=re.fullmatch(r'(?:From)?\$(\d+(?:\.\d+)?)',''.join(amount))
+        if not price:return
+        mid=model[-1]
+        value=float(price[1])
+        if not math.isfinite(value) or value<=0:return
+        row=(value,unit)
+        if mid in self.rates and self.rates[mid]!=row:
+            self.conflicts.add(mid)
+            self.rates.pop(mid)
+        if mid not in self.conflicts:self.rates[mid]=row
+
+def public_rates():
+    try:
+        with requests.get('https://kinovi.ai/pricing',headers={'Accept-Language':'en'},
+                          timeout=(6,12),allow_redirects=False,stream=True) as response:
+            if response.status_code!=200:return {}
+            page=bytearray()
+            for block in response.iter_content(65536):
+                page.extend(block)
+                if len(page)>4000000:return {}
+        table=_RateTable()
+        table.feed(page.decode('utf-8'))
+        table.close()
+        return table.rates
+    except (requests.RequestException,ValueError,AssertionError):
+        return {}
+
+def attach_public_rates(models,rates):
+    for m in models:
+        mid=m['id']
+        m.pop('_public_rate',None)
+        if mid in rates:
+            m['_public_rate']=(*rates[mid],mid)
+            continue
+        # Some combined model IDs have separate public pages for each mode.
+        variants=[mid+suffix for suffix in ('-text-to-image','-edit','/text-to-video','/image-to-video','/reference-to-video')
+                  if mid+suffix in rates]
+        if len(variants)>=2 and len({rates[k][1] for k in variants})==1:
+            cheapest=min(variants,key=lambda k:rates[k][0])
+            m['_public_rate']=(*rates[cheapest],cheapest)
+    return models
