@@ -75,7 +75,7 @@ QSplitter::handle {background:#0a0c14;}
 QSplitter::handle:hover {background:#584879;}
 """
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.8.15 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.0 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -184,3 +184,461 @@ def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle):
     o.gen.setText('Generate')
     o.qbtn.setAutoDefault(False)
     QApplication.instance().setStyleSheet(QApplication.instance().styleSheet()+THEME)
+
+
+# Story Studio workspace
+"""Story Studio. A local edit list, with generation delegated to Create."""
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+import json,uuid
+from PySide6.QtWidgets import *
+from PySide6.QtCore import Qt,QUrl,QTimer,QSize
+from PySide6.QtGui import QImage,QPixmap,QIcon
+from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
+from PySide6.QtMultimedia import QVideoSink
+from PySide6.QtGui import QPainter,QColor
+
+class Monitor(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.image=QImage()
+        self.sink=QVideoSink(self)
+        self.sink.videoFrameChanged.connect(self.frame)
+    def frame(self,f):
+        if f.isValid():
+            self.image=f.toImage()
+            self.update()
+    def paintEvent(self,event):
+        painter=QPainter(self)
+        painter.fillRect(self.rect(),QColor('#0c0e18'))
+        if not self.image.isNull():
+            rect=self.image.rect()
+            rect.setSize(self.image.size().scaled(self.size(),Qt.KeepAspectRatio))
+            rect.moveCenter(self.rect().center())
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            painter.drawImage(rect,self.image)
+        painter.end()
+
+from workspace import write_json
+import continuation as st
+
+def picture(c,k=0,width=108,height=74):
+    data=c.frames[k].tobytes()
+    img=QImage(data,144,144,432,QImage.Format_RGB888)
+    factor=min(width/c.size[0],height/c.size[1])
+    return QPixmap.fromImage(img).scaled(*(max(1,int(v*factor)) for v in c.size),Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
+
+def button(layout,text,fn,primary=False):
+    b=QPushButton(text)
+    if primary:b.setObjectName('primary')
+    b.clicked.connect(lambda:fn())
+    layout.addWidget(b)
+    return b
+
+def row(layout):
+    r=QHBoxLayout()
+    layout.addLayout(r)
+    return r
+
+def label(layout,text,style=''):
+    l=QLabel(text)
+    l.setTextFormat(Qt.PlainText)
+    if style:l.setStyleSheet(style)
+    layout.addWidget(l)
+    return l
+
+def open_story(w,send=False):
+    w.player.pause()
+    if not hasattr(w,'story_page'):w.story_page=Story(w)
+    page=w.story_page
+    if send:
+        p=getattr(w,'last',None)
+        if not p or not p.is_file() or p.suffix.lower() not in ('.mp4','.mov','.webm'):
+            return QMessageBox.information(w,'Story Studio','Preview a video first.')
+        page.add([p])
+    page.exec()
+
+class Story(QDialog):
+    def __init__(self,w):
+        super().__init__(w)
+        self.w=w
+        self.setWindowTitle('JUSTJAY Studio   /   Story Studio')
+        self.setWindowFlags(self.windowFlags()|Qt.WindowMaximizeButtonHint)
+        self.resize(1220,775)
+        self.setStyleSheet("""
+        QDialog {background:#10111d;color:#eeedff}
+        QGroupBox {background:#191b2b;border:1px solid #33374d;border-radius:14px;margin:0;padding:8px}
+        QLabel {background:transparent;color:#d6d9ef}
+        QPushButton {background:#25283d;color:#f2f0ff;border:1px solid #424762;border-radius:8px;padding:8px 12px}
+        QPushButton:hover {background:#393057;border-color:#aa89fd}
+        QPushButton:disabled {color:#777d95;background:#1b1d2b}
+        QPushButton#primary:enabled {background:#7545dd;color:white;border-color:#9974ed;font-weight:600}
+        QListWidget {background:#11131f;border-radius:10px;padding:4px;border:1px solid #30334a}
+        QListWidget::item {background:#202338;border:1px solid #333957;border-radius:8px;padding:8px;margin:2px}
+        QListWidget::item:selected {background:#403168;border-color:#b096ff;color:white}
+        QPlainTextEdit,QLineEdit {background:#10121e;color:#f6f5ff;padding:8px;border:1px solid #393c57;border-radius:8px}
+        """)
+        self.root=w.library.root.parent/'Stories'
+        self.clips=[];self.edits=[];self.cache=None;self.saved=None
+        main=QVBoxLayout(self);main.setContentsMargins(18,16,18,16);main.setSpacing(12)
+        top=row(main)
+        label(top,'◢   STORY STUDIO','font-size:20px;font-weight:800;color:#e9e1ff;padding-right:16px')
+        self.title=QLineEdit('Untitled story');top.addWidget(self.title,1)
+        button(top,'New',self.new)
+        button(top,'Open',self.load)
+        button(top,'Save',self.save)
+        button(top,'Back to Create',self.reject)
+        mid=row(main)
+        def panel(weight):
+            group=QGroupBox()
+            mid.addWidget(group,weight)
+            return QVBoxLayout(group)
+        left=panel(4)
+        headline='font-size:17px;font-weight:700;color:white'
+        label(left,'Next scene',headline)
+        label(left,'Story notes','color:#bbb0ee;font-weight:600')
+        self.notes=QPlainTextEdit()
+        self.notes.setPlaceholderText('Cast, location, style and continuity rules for every scene…')
+        left.addWidget(self.notes,2)
+        label(left,'New action','color:#bbb0ee;font-weight:600')
+        self.action=QPlainTextEdit()
+        self.action.setPlaceholderText('What happens next?')
+        left.addWidget(self.action,3)
+        helptext=label(left,'Continue from the last scene. Review references, model and cost in Create before generating.','color:#aeb4ce')
+        helptext.setWordWrap(True)
+        self.prepare_btn=button(left,'Prepare in Create  →',self.prepare,True)
+        center=panel(7)
+        title=row(center)
+        self.now=label(title,'Preview',headline)
+        title.addStretch()
+        self.total=label(title,'','color:#81e1c9;font-weight:600')
+        self.video=Monitor()
+        self.video.setMinimumSize(280,180)
+        self.video.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Expanding)
+        self.stack=QStackedWidget()
+        empty=QLabel('Start with a video from your library\nor prepare your first scene in Create.')
+        empty.setAlignment(Qt.AlignCenter)
+        empty.setStyleSheet('background:#111321;color:#c4bfdd;font-size:15px;border-radius:12px')
+        self.stack.addWidget(empty);self.stack.addWidget(self.video)
+        center.addWidget(self.stack,1)
+        self.player=QMediaPlayer(self);self.sound=QAudioOutput(self)
+        self.player.setAudioOutput(self.sound);self.player.setVideoSink(self.video.sink)
+        self.slider=QSlider(Qt.Horizontal)
+        center.addWidget(self.slider)
+        self.slider.sliderMoved.connect(self.player.setPosition)
+        self.player.durationChanged.connect(lambda n:self.slider.setRange(0,n))
+        self.player.positionChanged.connect(self.slider.setValue)
+        self.player.errorOccurred.connect(lambda *_:self.status.setText('Playback failed. Check the source file.'))
+        buttons=row(center)
+        self.toggle=button(buttons,'Play / pause',self.play)
+        self.preview=button(buttons,'Preview story',lambda:self.export(True))
+        buttons.addStretch()
+        self.output=button(buttons,'Export MP4',lambda:self.export(False),True)
+        bar=row(main)
+        label(bar,'Timeline',headline)
+        self.status=label(bar,'','color:#b4b8d3')
+        bar.addStretch()
+        button(bar,'+ Library',self.library)
+        button(bar,'+ Files',self.files)
+        self.review=button(bar,'Review join',self.join)
+        self.prev=button(bar,'←',lambda:self.move(-1))
+        self.next=button(bar,'→',lambda:self.move(1))
+        self.remove=button(bar,'Remove',self.drop)
+        self.strip=QListWidget()
+        self.strip.setFlow(QListView.LeftToRight)
+        self.strip.setWrapping(False)
+        self.strip.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.strip.setIconSize(QSize(100,74))
+        self.strip.setFixedHeight(126)
+        self.strip.currentRowChanged.connect(self.select)
+        main.addWidget(self.strip)
+        self.finished.connect(lambda _:self.player.stop())
+        self.saved=self.record()
+        self.draw()
+
+    def run(self,message,fn):
+        class Wait(QDialog):
+            def reject(self):pass
+        box=Wait(self);box.setWindowTitle('Story Studio')
+        col=QVBoxLayout(box);label(col,message)
+        bar=QProgressBar();bar.setRange(0,0);bar.setMinimumWidth(340);col.addWidget(bar)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result=pool.submit(fn)
+            clock=QTimer(box);clock.timeout.connect(lambda:box.accept() if result.done() else None)
+            clock.start(60);box.exec();clock.stop();box.deleteLater()
+            try:return result.result()
+            except Exception as exc:QMessageBox.warning(self,'Story Studio',str(exc))
+
+    def play(self):
+        if self.player.playbackState()==QMediaPlayer.PlayingState:self.player.pause()
+        else:self.player.play()
+    def show_clip(self,path,title):
+        self.video.image=QImage();self.video.update()
+        self.now.setText(title)
+        self.player.stop()
+        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        self.stack.setCurrentIndex(1)
+    def select(self,i):
+        n=len(self.clips)
+        self.review.setEnabled(i>0)
+        self.prev.setEnabled(i>0)
+        self.next.setEnabled(0<=i<n-1)
+        self.remove.setEnabled(i>=0)
+        if 0<=i<n:
+            self.show_clip(self.clips[i].path,f'Scene {i+1}   /   Original')
+            self.video.image=QImage.fromData(self.clips[i].poster,"PNG")
+            self.video.update()
+            self.status.setText('Opening scene' if not i else f'Join {i} → {i+1}   •   {st.loss(self.edits[i-1])/24:.2f} s shorter')
+    def draw(self,index=0):
+        self.player.stop();self.player.setSource(QUrl())
+        if self.cache:
+            try:self.cache.unlink(missing_ok=True)
+            except OSError:pass
+            self.cache=None
+        self.strip.blockSignals(True);self.strip.clear()
+        ranges=st.spans(self.clips,self.edits)
+        for i,(clip,(start,end)) in enumerate(zip(self.clips,ranges)):
+            detail='Opening' if i==0 else st.mode(self.edits[i-1])
+            item=QListWidgetItem(QIcon(picture(clip)),f'Scene {i+1:02}   ·   {(end-start)/24:.2f}s\n{detail}')
+            item.setToolTip(str(clip.path));self.strip.addItem(item)
+        self.strip.blockSignals(False)
+        for b in (self.preview,self.toggle,self.output):b.setEnabled(bool(self.clips))
+        loss=sum(map(st.loss,self.edits))
+        self.total.setText(f'{len(ranges)} scenes   •   {(sum(c.count for c in self.clips)-loss)/24:.3f} s   •   −{loss/24:.3f} s')
+        if self.clips:
+            self.strip.setCurrentRow(index);self.strip.scrollToItem(self.strip.currentItem())
+        else:
+            self.select(-1);self.now.setText('Preview');self.stack.setCurrentIndex(0);self.status.clear()
+    def replace(self,paths,index,lookup=None):
+        if lookup is None:
+            lookup={(str(a.path),str(b.path)):edit for a,b,edit in zip(self.clips,self.clips[1:],self.edits)}
+        data=self.run('Finding matching frames between scenes…',lambda:st.sequence(paths,lookup))
+        if data is None:return
+        self.clips,self.edits=data;self.draw(index)
+        return True
+    def add(self,paths):
+        if paths:
+            all_paths=[c.path for c in self.clips]+list(map(Path,paths))
+            self.replace(all_paths,len(all_paths)-1)
+    def files(self):
+        self.add(QFileDialog.getOpenFileNames(self,'Add scenes',str(self.w.output()),'Videos (*.mp4 *.mov *.webm)')[0])
+    def library(self):
+        d=QDialog(self);d.setWindowTitle('Add videos in list order');d.resize(520,500)
+        col=QVBoxLayout(d);search=QLineEdit();search.setPlaceholderText('Search library videos');col.addWidget(search)
+        box=QListWidget();box.setSelectionMode(QAbstractItemView.ExtendedSelection);col.addWidget(box)
+        for a in reversed(self.w.library.items):
+            if a.get('kind')=='Video' and not a.get('trashed') and not a.get('hidden'):
+                p=self.w.library.path(a)
+                if p.is_file():
+                    entry=QListWidgetItem(a['name']);entry.setData(Qt.UserRole,str(p));box.addItem(entry)
+        search.textChanged.connect(lambda q:[box.item(i).setHidden(q.lower() not in box.item(i).text().lower()) for i in range(box.count())])
+        button(col,'Add selected videos',d.accept,True)
+        if d.exec():self.add([box.item(i).data(Qt.UserRole) for i in range(box.count()) if box.item(i).isSelected() and not box.item(i).isHidden()])
+    def move(self,delta):
+        i=self.strip.currentRow();j=i+delta
+        paths=[c.path for c in self.clips];paths[i],paths[j]=paths[j],paths[i]
+        self.replace(paths,j)
+    def drop(self):
+        i=self.strip.currentRow()
+        paths=[c.path for c in self.clips];paths.pop(i)
+        self.replace(paths,min(i,len(paths)-1))
+    def join(self):
+        i=self.strip.currentRow()
+        if i<1:return
+        self.player.pause()
+        a,b=self.clips[i-1:i+1]
+        def load_pair():
+            if any(st.stamp(c.path)!=c.stamp for c in (a,b)):
+                raise ValueError('A source changed. Reopen the story.')
+            return st.inspect(a.path,True),st.inspect(b.path,False)
+        data=self.run('Loading frames…',load_pair)
+        if not data:return
+        a,b=data
+        dialog=QDialog(self);dialog.setWindowTitle(f'Review join   /   Scene {i} → {i+1}')
+        body=QVBoxLayout(dialog)
+        dialog.setMinimumWidth(620)
+        original=self.edits[i-1]
+        methods=row(body)
+        group=QButtonGroup(dialog)
+        choices={}
+        for title in ('Seamless','Soft Fade','Cinematic Cut','Hard Cut'):
+            item=QPushButton(title)
+            item.setCheckable(True);group.addButton(item);methods.addWidget(item)
+            item.setStyleSheet('QPushButton:checked {background:#6342b6;border:1px solid #b398ff;font-weight:bold}')
+            choices[title]=item
+        choices[st.mode(original)].setChecked(True)
+        note=label(body,'','color:#c6b8ff')
+        note.setWordWrap(True)
+        pair=row(body);controls=[]
+        for clip,value,title in zip((a,b),original,('Trim end','Skip start')):
+            col=QVBoxLayout();pair.addLayout(col)
+            view=label(col,'');view.setAlignment(Qt.AlignCenter);view.setFixedHeight(202)
+            time=label(col,'');spin=QSpinBox();spin.setPrefix(title+'   ');spin.setSuffix(' frames')
+            spin.setRange(0,len(clip.frames)-1);spin.setValue(value);col.addWidget(spin)
+            controls.append((clip,view,time,spin))
+        settings=QStackedWidget();settings.setFixedHeight(88);body.addWidget(settings)
+        def panel():
+            widget=QWidget();settings.addWidget(widget)
+            return QHBoxLayout(widget)
+        auto=panel()
+        label(auto,'Minimum visual similarity')
+        threshold=QDoubleSpinBox();threshold.setRange(90,100);threshold.setDecimals(1)
+        threshold.setValue(96.5);threshold.setSuffix('%');auto.addWidget(threshold)
+        threshold.setToolTip('Brightness similarity across nearby frames. Motion and alignment checks also apply.')
+        button(auto,'Find match',lambda:choose('Seamless'))
+        soft=panel()
+        label(soft,'Video and audio overlap')
+        fade=QSpinBox();fade.setRange(1,min(24,a.count-1,b.count-1));fade.setSuffix(' frames')
+        fade.setValue(st.overlap(original) or 4);soft.addWidget(fade)
+        camera=panel()
+        zooms=[]
+        defaults=original[3:] if len(original)==7 else (min(27,b.count-1),150,50,50)
+        for title,limits,value in zip(('Close-up frames','Zoom','Horizontal','Vertical'),((1,72),(110,250),(0,100),(0,100)),defaults):
+            sub=QVBoxLayout();camera.addLayout(sub)
+            label(sub,title)
+            n=QSpinBox();n.setRange(*limits);n.setValue(value)
+            if zooms:n.setSuffix('%')
+            sub.addWidget(n);zooms.append(n)
+        label(panel(),'Both clips keep every frame. Use Seamless to trim manually.')
+        decision=label(body,'','color:#bcabff')
+        summary=label(body,'','color:#84e0cf;font-weight:bold')
+        actions=row(body)
+        preview=button(actions,'Preview transition',lambda:loop())
+        actions.addStretch()
+        button(actions,'Cancel',dialog.reject)
+        ok=button(actions,'Accept join',dialog.accept,True)
+        edits=list(self.edits)
+        def update():
+            mode=group.checkedButton().text()
+            settings.setCurrentIndex(list(choices).index(mode))
+            for entry in controls:entry[-1].setEnabled(mode!='Hard Cut')
+            cut=tuple(entry[-1].value() for entry in controls)
+            if mode=='Soft Fade':cut+=(fade.value(),)
+            if mode=='Cinematic Cut':cut+=(0,)+tuple(n.value() for n in zooms)
+            edits[i-1]=cut
+            for j,(c,v,t,n) in enumerate(controls):
+                k=n.value() if j else -1-n.value()
+                pix=picture(c,k,282,192)
+                if j and len(cut)==7:
+                    cw,ch,x,y=st.crop_rect((pix.width(),pix.height()),cut)
+                    pix=pix.copy(x,y,cw,ch).scaled(pix.size(),Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
+                v.setPixmap(pix)
+                t.setText(('First kept' if j else 'Last kept')+f'   {(k if j else c.count+k)/24:.3f} s')
+            total=sum(c.count for c in self.clips)-sum(map(st.loss,edits))
+            decision.setText(f'{sum(cut[:2])} frames trimmed    •    {st.overlap(cut)} frames overlapped')
+            summary.setText(f'Join reduction    {st.loss(cut)/24:.3f} s     /     Story length    {total/24:.3f} s')
+            try:st.spans(self.clips,edits);valid=True
+            except ValueError as exc:valid=False;summary.setText(str(exc))
+            ok.setEnabled(valid);preview.setEnabled(valid)
+        def choose(mode):
+            choices[mode].setChecked(True)
+            cut=(0,0)
+            message={'Soft Fade':'Blend picture and sound. Four frames is about 0.17 seconds.',
+                     'Hard Cut':'Switch directly to the next shot.',
+                     'Cinematic Cut':'Open on a detail, then return wide. Position runs from left to right and top to bottom.'}
+            if mode=='Seamless':
+                cut=st.match(a,b,threshold.value())
+                if st.overlap(cut):
+                    choices['Soft Fade'].setChecked(True)
+                    fade.setValue(st.overlap(cut))
+                    note.setText('No reliable match. Soft Fade suggested. Choose Hard Cut to keep the full duration.')
+                else:note.setText('Matching motion found. Preview the cut and check the dialogue.')
+            else:note.setText(message[mode])
+            for entry,value in zip(controls,cut):entry[-1].setValue(value)
+            update()
+        def loop():
+            path=self.run('Rendering the transition…',lambda:st.render(self.clips,edits,self.root/'Previews',True,i-1))
+            if not path:return
+            box=QDialog(dialog);box.setWindowTitle(f'Transition loop   /   {st.mode(edits[i-1])}')
+            box.resize(720,480)
+            col=QVBoxLayout(box)
+            screen=Monitor();screen.setMinimumSize(320,200);col.addWidget(screen,1)
+            player=QMediaPlayer(box);audio=QAudioOutput(box)
+            player.setAudioOutput(audio);player.setVideoSink(screen.sink)
+            player.setLoops(QMediaPlayer.Infinite)
+            player.setSource(QUrl.fromLocalFile(str(path)))
+            bottom=row(col)
+            button(bottom,'Play / pause',lambda:player.pause() if player.playbackState()==QMediaPlayer.PlayingState else player.play())
+            bottom.addStretch()
+            button(bottom,'Back to join',box.accept,True)
+            player.errorOccurred.connect(lambda *_:box.setWindowTitle('Preview playback failed'))
+            player.play();box.exec();player.stop();player.setSource(QUrl());box.deleteLater()
+            try:path.unlink(missing_ok=True)
+            except OSError:pass
+        for name,item in choices.items():item.clicked.connect(lambda checked=False,title=name:choose(title))
+        for n in zooms+[fade]+[entry[-1] for entry in controls]:n.valueChanged.connect(update)
+        note.setText('Review the current join or choose another transition. Preview loops until you close it.')
+        update()
+        if dialog.exec():self.edits=edits;self.draw(i)
+        dialog.deleteLater()
+    def export(self,preview):
+        if preview and self.cache and self.cache.is_file():
+            self.show_clip(self.cache,'Story preview');self.player.play();return
+        folder=self.root/'Previews' if preview else self.w.output()
+        path=self.run('Rendering preview…' if preview else 'Exporting from original clips…',
+                      lambda:st.render(self.clips,self.edits,folder,preview))
+        if not path:return
+        if preview:self.cache=path
+        else:
+            try:
+                item=self.w.library.add(path,'Video')
+                if item['category']=='Uncategorized':
+                    item['category']='Generated Media';self.w.library.save()
+            except Exception as e:QMessageBox.warning(self,'Export saved',f'{path}\nLibrary import failed. {e}')
+            self.status.setText('Saved '+path.name)
+            self.status.setToolTip(str(path))
+        self.show_clip(path,'Story preview' if preview else 'Exported story')
+        self.player.play()
+    def record(self):
+        return dict(format='justjay-story-1',title=self.title.text(),notes=self.notes.toPlainText(),
+                    action=self.action.toPlainText(),paths=[str(c.path) for c in self.clips],cuts=[list(e) for e in self.edits])
+    def save(self):
+        try:
+            self.root.mkdir(parents=True,exist_ok=True)
+            name=QFileDialog.getSaveFileName(self,'Save story',str(self.root/'My story.jjstory'),'Story (*.jjstory)')[0]
+            if not name:return False
+            if not name.lower().endswith('.jjstory'):name+='.jjstory'
+            self.saved=self.record();write_json(Path(name),self.saved)
+            self.status.setText('Saved '+Path(name).name)
+            return True
+        except Exception as e:self.saved=None;QMessageBox.warning(self,'Save story',str(e));return False
+    def confirm(self):
+        if self.record()==self.saved:return True
+        result=QMessageBox.question(self,'Story Studio','Save the current story first?',QMessageBox.Save|QMessageBox.Discard|QMessageBox.Cancel)
+        return result==QMessageBox.Discard or (result==QMessageBox.Save and self.save())
+    def new(self):
+        if not self.confirm():return
+        self.clips=[];self.edits=[];self.title.setText('Untitled story')
+        self.notes.clear();self.action.clear();self.draw();self.saved=self.record()
+    def load(self):
+        name=QFileDialog.getOpenFileName(self,'Open story',str(self.root),'Story (*.jjstory)')[0]
+        if not name or not self.confirm():return
+        try:
+            data=json.loads(Path(name).read_text(encoding='utf8'))
+            if data['format']!='justjay-story-1':raise ValueError('Unknown story format.')
+            paths=data['paths'];cuts=data['cuts']
+            if not all(isinstance(data[k],str) for k in ['title','notes','action']):raise ValueError('Invalid text.')
+            if len(cuts)!=max(0,len(paths)-1) or not all(st.valid(c) for c in cuts):raise ValueError('Invalid cuts.')
+            if not all(Path(p).is_absolute() and Path(p).suffix.lower() in ('.mp4','.mov','.webm') and Path(p).is_file() for p in paths):raise ValueError('Missing source clip. Restore it to its original path.')
+            def read():
+                clips=[st.inspect(p,False) for p in paths]
+                for c in clips:c.frames=[c.frames[min(8,len(c.frames)-1)]]
+                st.spans(clips,cuts)
+                return clips
+            clips=self.run('Restoring scenes…',read)
+            if clips is None:return
+            self.clips=clips;self.edits=cuts;self.draw()
+            self.title.setText(data['title']);self.notes.setPlainText(data['notes']);self.action.setPlainText(data['action'])
+            self.saved=self.record()
+        except Exception as e:QMessageBox.warning(self,'Open story',str(e))
+    def prepare(self):
+        text='\n\n'.join(v.strip() for v in [self.notes.toPlainText(),self.action.toPlainText()] if v.strip())
+        if self.w.active_job:return QMessageBox.information(self,'Create','Wait for the current generation to finish.')
+        if not self.clips and not text:return QMessageBox.information(self,'First scene','Enter a scene description first.')
+        if self.w.prompt.toPlainText().strip() and QMessageBox.question(self,'Create','Replace the current Create prompt? Save any edits first.')!=QMessageBox.Yes:return
+        self.accept()
+        if self.clips:
+            self.w.show_media(self.clips[-1].path)
+            self.w.continue_video(story_action=text)
+        else:
+            self.w.prompt.setPlainText(text);self.w.invalidate()

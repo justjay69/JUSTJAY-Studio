@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.8.15 Alpha · AI Creative Workspace for Windows**
+**v0.9.0 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -13,6 +13,17 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 | Kinovi AI | Live, paginated model catalog, including MAGI2 and MiniMax when available | Live credit estimates, submission credit ceiling, task polling and downloads |
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
+
+## Story Studio in v0.9.0 Alpha
+
+Launch normally with Start.bat or your Studio shortcut. You can retire the separate Start-Story.bat preview launcher.
+
+1. Choose **Send to Story** on a video, or open **Story Studio** and add clips with matching aspect ratios from Files or Library.
+2. Select a later scene and **Review join**. Seamless searches for matching motion. Soft Fade overlaps picture and sound. Cinematic Cut opens with an adjustable crop. Hard Cut keeps both clips in full. Preview the transition before accepting.
+3. To extend your story, add notes and a new action, then choose **Prepare in Create**. Review the cast, references, model and costs before generating. Send the result back to the timeline.
+4. Save a **.jjstory** project to keep your edits. Keep source clips in place. **Preview story** creates a smaller local render. **Export MP4** renders from the originals at 24 fps and adds the result to Generated Media.
+
+Local editing and export use no provider credits. Generating new scenes incurs normal provider charges.
 
 ## Media Library imports in v0.8.15 Alpha
 

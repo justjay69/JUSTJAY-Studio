@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "version": "0.8.15",
-  "notes": "Media Library imports now show a progress bar, filename and file count. Cancel to stop importing and keep completed files.",
+  "version": "0.9.0",
+  "notes": "Story Studio is here. Send videos to a timeline, continue scenes with cast references, review joins with Smart Stitch, preview transitions and export an MP4. See the full-resolution opening frame before pressing Play.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
-    "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
+    "continuation.py": "ea893ae20d1c48ac80ccb06f48e7aabe744bd72d04cc946c2dfd476cb8288c8d",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
     "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "7f3e74d7530928f1fac390e5894f144faec4bca57009e0a40b170f04097031c8",
+    "studio.py": "f08a48ca2f105945d9127e916abfc5ecfe763d9f1991813b68be257590e14210",
     "studio_caption.py": "639df41378a7eac56ea3f505d9069e93e1805a62ca63738027acebc7879e2a16",
-    "studio_updates.py": "ae173cd12f1877a34035c9bf71f6c4c8d45485d15258dad05d9f169d351e0611",
+    "studio_updates.py": "5a6dbda1ff01bf4eae2c0ebe611979ed5e1cb08080c44fa441f4ca117e4b48f0",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "efb14fc1fddfaef4157a538d4e3dd9a4c6ee45833b14b537f0344a4a49c0076f",
+    "workbench.py": "8d5eb386c74f638ffd80103c0db0d321dbe1974ef7fe10e28c06c167d63322d0",
     "workspace.py": "5ffb4c93644f42183ea0a71d164afeb1fd264cd2b220fc5f3a337899ed5b5d37"
   }
 }

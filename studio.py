@@ -10,7 +10,7 @@ from creative_defaults import preferred_default, kind as creative_kind
 from kinovi_options import valid_value, duration_spec, duration_metadata
 from duration_settings import DEFAULT_DURATION, is_duration, seconds, match_duration, parse_duration, initial_duration
 from kinovi import SERVICE as KINOVI_SERVICE
-from continuation import extract, probe
+from continuation import extract, probe, source_project, cast_options, cast_header
 from vivix import reference_stats, attach_references
 from vivix_pricing import DEFAULT as VIVIX_PRICING, estimate as vivix_estimate, label as vivix_cost_label
 import json, time, uuid, mimetypes, base64, math, re
@@ -416,7 +416,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.15 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.0 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -478,6 +478,10 @@ class Window(QMainWindow, KinoviUI):
         nav=QHBoxLayout()
         r.addLayout(nav)
         nav.addWidget(section_label('Output preview'),1)
+        from workbench import open_story
+        send=QPushButton('Send to Story')
+        send.clicked.connect(lambda:open_story(self,True))
+        nav.addWidget(send)
         self.previous_media=QPushButton('‹  Previous')
         self.next_media=QPushButton('Next  ›')
         self.media_count=QLabel()
@@ -528,6 +532,10 @@ class Window(QMainWindow, KinoviUI):
         self.reference_preview_pending={};self.reference_preview_cache={}
         self.reference_preview_timer=QTimer(self);self.reference_preview_timer.setInterval(100);self.reference_preview_timer.timeout.connect(self.poll_reference_previews)
         self.shell=Shell(self,outer,top,tools,split);alpha_ui.install(self);workbench.arrange(self,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle);picker.setup(self,l,mr);self.render_refs()
+        stories=QPushButton('Story Studio')
+        stories.setStyleSheet('background:#533798;color:white;font-weight:bold')
+        stories.clicked.connect(lambda:open_story(self))
+        top.insertWidget(1,stories)
         # Explicit non-text cursors; keep native splitter and text-edit cursors.
         self.centralWidget().setCursor(Qt.ArrowCursor)
         for widget in (self.picture,self.video,self.stack,self.shell.sidebar,self.shell.nav_scroll.viewport(),self.list,self.list.viewport()):
@@ -1707,7 +1715,7 @@ class Window(QMainWindow, KinoviUI):
         if i>=0:
             if self.refs[i][2].is_file():self.show_media(self.refs[i][2],sequence=[ref[2] for ref in self.refs])
             else:self.note("Missing reference: use Relink.")
-    def continue_video(self):
+    def continue_video(self,checked=False,story_action=None):
         source=getattr(self,'last',None)
         if not source or not Path(source).is_file() or media_kind(Path(source))!='Video':
             f,_=QFileDialog.getOpenFileName(self,'Select previous video','','Videos (*.mp4 *.mov *.webm)')
@@ -1719,21 +1727,70 @@ class Window(QMainWindow, KinoviUI):
         layout.addWidget(QLabel(f'{Path(source).name} · {duration:.2f}s'))
         method=QComboBox();method.addItem('Economy — final frame','frame');method.addItem('Premium — video tail','video');method.setCurrentIndex(1);layout.addWidget(method)
         tail=QSpinBox();tail.setRange(1,max(1,min(15,int(duration))));tail.setValue(3);tail.setSuffix(' seconds from end');layout.addWidget(tail)
-        retain=QCheckBox('Retain existing identity image references');retain.setChecked(True);layout.addWidget(retain)
+        project=source_project(source,self.library,self.output())
+        choices,missing,notes=cast_options(project,self.library,self.refs,self.prompt.toPlainText())
+        origin='Saved video project' if project is not None else 'Workspace fallback — verify the cast matches the video'
+        if missing:origin+=f' · {missing} unavailable'
+        layout.addWidget(QLabel(origin))
+        editor=QPlainTextEdit()
+        editor.setPlainText(notes)
+        editor.setPlaceholderText('Optional cast assignments from the previous scene')
+        editor.setFixedHeight(110)
+        layout.addWidget(editor)
+        retain=QCheckBox('Retain checked references');retain.setChecked(bool(choices));layout.addWidget(retain)
+        cast=QGroupBox('Original reference tags')
+        rows=QVBoxLayout(cast)
+        fields=[]
+        def renumber(*_):
+            counts={'Image':0,'Audio':0}
+            mapping={}
+            for check,kind,n,path in fields:
+                tag=f'@{kind}{n}'
+                if check.isChecked():
+                    counts[kind]+=1
+                    mapping[kind,n]=f'@{kind}{counts[kind]}'
+                    if tag!=mapping[kind,n]:tag+=' → '+mapping[kind,n]
+                check.setText(tag)
+            return mapping
+        for kind,n,path,name,selected in choices:
+            row=QHBoxLayout()
+            check=QCheckBox()
+            check.setChecked(selected)
+            if kind=='Image':
+                reader=QImageReader(str(path));reader.setAutoTransform(True)
+                size=reader.size()
+                if size.isValid():reader.setScaledSize(size.scaled(QSize(48,48),Qt.KeepAspectRatio))
+                check.setIcon(QIcon(QPixmap.fromImage(reader.read())))
+                check.setIconSize(QSize(48,48))
+            fields.append((check,kind,n,path))
+            check.toggled.connect(renumber)
+            row.addWidget(check);row.addWidget(QLabel(name[:36]),1);rows.addLayout(row)
+        renumber()
+        area=QScrollArea();area.setWidgetResizable(True);area.setWidget(cast)
+        area.setFixedHeight(min(260,65+len(fields)*64))
+        layout.addWidget(area)
+        d.setMinimumWidth(540)
         instructions=QCheckBox('Replace prompt with editable continuity instructions');instructions.setChecked(True);layout.addWidget(instructions)
         note=QLabel();note.setWordWrap(True);layout.addWidget(note)
         def refresh(*_):
-            premium=method.currentData()=='video';tail.setEnabled(premium);retain.setEnabled(premium)
-            msg='Replaces current video/audio references; keeps selected identity images.' if premium else 'Replaces all references with the final frame as First frame. Vivix keyframe fees are not documented.'
+            premium=method.currentData()=='video';tail.setEnabled(premium);retain.setEnabled(premium and bool(fields));area.setVisible(premium and bool(fields));cast.setEnabled(retain.isChecked())
+            editor.setEnabled(premium and instructions.isChecked())
+            msg='Replaces the previous video. Verify checked images and voice references before generating.' if premium else 'Replaces all references with the final frame as First frame. Vivix keyframe fees are not documented.'
+
             if self.provider=='vivix' and premium:
                 try:
-                    v=self.values();e=vivix_estimate(self.current['id'],v['resolution'],v['duration'],sum(k=='Image' and r=='Reference' for k,r,p in self.refs) if retain.isChecked() else 0,self.cfg.get('vivix_pricing',VIVIX_PRICING),min(duration,tail.value()));msg+='\n'+vivix_cost_label(e)
+                    v=self.values();e=vivix_estimate(self.current['id'],v['resolution'],v['duration'],sum(check.isChecked() and kind=='Image' for check,kind,_,_ in fields) if retain.isChecked() else 0,self.cfg.get('vivix_pricing',VIVIX_PRICING),min(duration,tail.value()));msg+='\n'+vivix_cost_label(e)
                 except Exception:pass
             note.setText(msg)
+        instructions.toggled.connect(refresh)
+        for check,*_ in fields:check.toggled.connect(refresh)
         method.currentIndexChanged.connect(refresh);tail.valueChanged.connect(refresh);retain.toggled.connect(refresh);refresh()
         buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.button(QDialogButtonBox.Ok).setText('Prepare Continuation');buttons.accepted.connect(d.accept);buttons.rejected.connect(d.reject);layout.addWidget(buttons)
         if not d.exec():return
         mode=method.currentData();seconds=tail.value();keep=retain.isChecked();insert=instructions.isChecked();old=list(self.refs);oldprompt=self.prompt.toPlainText();provider=self.provider
+        mapping=renumber() if mode=='video' and keep else {}
+        selected_cast=[(kind,'Reference',path) for check,kind,n,path in fields if (kind,n) in mapping]
+        header=cast_header(editor.toPlainText(),mapping) if mode=='video' else ''
         def work(status):
             status('Extracting local continuation reference');return extract(source,ROOT/'ContinuationCache',mode,seconds)
         def done(path):
@@ -1741,13 +1798,15 @@ class Window(QMainWindow, KinoviUI):
                 self.note('Continuation extracted to '+str(path)+'; workspace changed, add it manually.');return
             kind='Image' if mode=='frame' else 'Video';role='First frame' if mode=='frame' else 'Reference'
             item=self.library.add(path,kind);p=self.library.path(item)
-            self.refs=([r for r in old if r[0]=='Image' and r[1]=='Reference'] if mode=='video' and keep else [])+[(kind,role,p)]
+            self.stitch_source=Path(source).resolve()
+            self.refs=selected_cast+[(kind,role,p)]
             self.render_refs()
             if insert:
                 tag='@Image1' if mode=='frame' else '@Video1'
                 prefix='Continue immediately from '+tag+'. Preserve established identities, wardrobe, environment, lighting, camera geography and ongoing action. Do not replay the preceding footage. Only change details explicitly requested below.'
-                if mode=='video' and keep:prefix+=' Any supplied identity images reinforce identity only; the video establishes the current scene.'
-                self.prompt.setPlainText(prefix+'\n\nNEW SCENE ACTION:\n')
+                if mode=='video':
+                    prefix=header+'SCENE CONTINUITY\nContinue immediately from the final frame of @Video1. Keep each character’s identity, wardrobe, voice, accent and personality consistent. Match the setting, lighting, camera position, eyelines and movement at the cut. Do not replay footage, repeat dialogue or reintroduce characters. Only change details requested below.'
+                self.prompt.setPlainText(prefix+'\n\nNEW SCENE ACTION:\n'+(story_action or ''))
             self.invalidate();self.note('Continuation ready. Enter new scene action and confirm generation. Original video unchanged.')
         self.task(work,done)
     def preview_media_status(self,status):
@@ -2171,6 +2230,7 @@ class Window(QMainWindow, KinoviUI):
             return self.finish_job(a,a.call('GET',poll),r,p,s)
         self.task(work,self.finished,kind="generation")
     def closeEvent(self,e):
+        if hasattr(self,"story_page") and not self.story_page.confirm():e.ignore();return
         if self.jobs:e.ignore();self.note('Wait for active request to finish before closing.');return
         self.reference_preview_timer.stop();self.reference_preview_pool.shutdown(wait=False,cancel_futures=True)
         e.accept()
