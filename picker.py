@@ -11,6 +11,16 @@ def number(v):
     return n if math.isfinite(n) and n>=0 else None
 
 def prices(o,p,m,rate):
+    return price_info(o,p,m,rate)[:2]
+
+def rate_key(amount,unit,currency='USD'):
+    value=number(amount)
+    unit=str(unit or '').strip().casefold()
+    if value is None or not unit:return None
+    if unit in ('s','sec','seconds'):unit='second'
+    return currency,unit,value
+
+def price_info(o,p,m,rate):
     mid=m['id']
     if p=='mart':
         data={**m,**o.model_cache.get(mid,{})}
@@ -25,22 +35,23 @@ def prices(o,p,m,rate):
                 unit=row.get('unit') or u
                 detail.append(f"{row.get('resolution','')}    ${n:g}"+(f'/{unit}' if unit else ''))
         if pricing.get('routes'):detail.append(str(pricing['routes'])+' routes')
-        return prefix,detail
+        return prefix,detail,rate_key(v,u)
     if p=='vivix':
         rates=o.cfg.get('vivix_pricing',DEFAULT).get('rates',{}).get(mid,{})
         values=[(k,number(v)) for k,v in rates.items() if number(v) is not None]
-        if not values:return 'See rates',[]
-        return f'From ${min(v for k,v in values):g}/s', ['Configured base estimates']+[f'{k}    ${v:g}/s' for k,v in values]+['Reference charges may apply.']
+        if not values:return 'See rates',[],None
+        base=min(v for k,v in values)
+        return f'From ${base:g}/s', ['Configured base estimates']+[f'{k}    ${v:g}/s' for k,v in values]+['Reference charges may apply.'],rate_key(base,'s')
     data=m.get('pricing')
     if not isinstance(data,dict):data={}
     for record in (data,m):
         n=number(record.get('creditsPerSecond'))
-        if n is not None:return f'{n:g} cr/s',['Catalog credits per second']
+        if n is not None:return f'{n:g} cr/s',['Catalog credits per second'],rate_key(n,'s','credits')
         n=number(record.get('credits'))
         unit=record.get('unit')
         if n is not None and isinstance(unit,str) and unit.strip():
-            return f'{n:g} cr/{unit}', ['Catalog rate in Kinovi credits']
-    return 'Live quote',['Select this model and validate the live price for your settings.']
+            return f'{n:g} cr/{unit}', ['Catalog rate in Kinovi credits'],rate_key(n,unit,'credits')
+    return 'Live quote',['Select this model and validate the live price for your settings.'],None
 
 def setup(o,l,mr):
     o.shell.top.removeWidget(o.browse_button)

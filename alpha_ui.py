@@ -1,5 +1,5 @@
 """Studio model picker, theme and library inspector."""
-from picker import prices
+from picker import prices,price_info
 from PySide6.QtWidgets import QCheckBox,QScrollArea,QWidget
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtGui import QPixmap, QImageReader
@@ -112,9 +112,14 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     filters.hide()
     advanced.toggled.connect(filters.setVisible)
     mode,audio,sort=QComboBox(),QComboBox(),QComboBox()
-    for control,original in ((mode,o.mode),(audio,o.audio_filter),(sort,o.sort)):
-        control.addItems([original.itemText(i) for i in range(original.count()) if original.itemText(i)!='Favorites'])
+    for control,original in ((mode,o.mode),(audio,o.audio_filter)):
+        control.addItems([original.itemText(i) for i in range(original.count())])
         opts.addWidget(control)
+    # Paired entries follow the logical header indices, even after moving the star.
+    sort.addItems(['Name A–Z','Name Z–A','Provider A–Z','Provider Z–A',
+                   'Type A–Z','Type Z–A','Lowest rate','Highest rate',
+                   'Favorites first','Favorites last','Recent'])
+    opts.addWidget(sort)
     hidden=QCheckBox('Show hidden')
     hidden.setChecked(False)
     opts.addWidget(hidden)
@@ -130,7 +135,17 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     listing.setHeaderLabels(['Model','Provider','Type','Rate','★'])
     listing.header().moveSection(4,0)
     listing.header().setSectionResizeMode(4,QHeaderView.Fixed)
-    listing.setColumnWidth(4,40)
+    listing.setColumnWidth(4,56)
+    header=listing.header()
+    header.setSectionsClickable(True)
+    header.setSectionsMovable(False)
+    header.setCursor(Qt.PointingHandCursor)
+    for i in range(5):
+        listing.headerItem().setToolTip(i,'Click to sort by '+sort.itemText(i*2)+'. Click again to reverse.')
+    def sort_by(column):
+        first=column*2
+        sort.setCurrentIndex(first+int(sort.currentIndex()==first))
+    header.sectionClicked.connect(sort_by)
     listing.header().setStretchLastSection(False)
     listing.header().setSectionResizeMode(0,QHeaderView.Stretch)
     for col in (1,2,3):listing.header().setSectionResizeMode(col,QHeaderView.ResizeToContents)
@@ -220,16 +235,16 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         terms=search.text().casefold().split()
         manage.setVisible(provider.currentData()==o.provider and o.provider!='vivix')
         missing=[]
+        matches=[]
+        column,descending=divmod(sort.currentIndex(),2)
+        recent=o.cfg.get('recent',[])
+        header.setSortIndicatorShown(column<5)
+        if column<5:header.setSortIndicator(column,Qt.DescendingOrder if descending else Qt.AscendingOrder)
         for p,rows in catalog().items():
             if provider.currentData() and provider.currentData()!=p:continue
             if not rows:missing.append(names[p])
-            if sort.currentText()=='Price (by unit)' and p=='mart':
-                rows=sorted(rows,key=lambda m:(rate(m)[1] or '~',rate(m)[0] if rate(m)[0] is not None else float('inf')))
-            elif sort.currentText()=='Recent':
-                recent=o.cfg.get('recent',[])
-                rows=sorted([m for m in rows if m['id'] in recent],key=lambda m:recent.index(m['id']))
-            else:rows=sorted(rows,key=lambda m:str(m.get('display_name') or m['id']).lower())
             for m in rows:
+                if sort.currentText()=='Recent' and m['id'] not in recent:continue
                 if mode.currentIndex() and mode_of(m)!=mode.currentText():continue
                 if audio.currentIndex() and not audio_match({**m,**(o.model_cache.get(m['id'],{}) if p=='mart' else {})},audio.currentText()):continue
                 mid=m['id']
@@ -239,24 +254,41 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
                 if favorites.isChecked() and not fav:continue
                 if kind.currentIndex() in (1,2) and kind.currentText()!=model_type(m):continue
                 if not all(t in (names[p]+' '+mid+' '+title).casefold() for t in terms):continue
-                item=QTreeWidgetItem([title,names[p],model_type(m),prices(o,p,m,rate)[0]])
-                item.setData(0,Qt.UserRole,(p,m))
-                item.setToolTip(0,mid)
-                listing.addTopLevelItem(item)
-                star=QPushButton('★' if fav else '☆')
-                star.setAutoDefault(False)
-                star.setFocusPolicy(Qt.NoFocus)
-                star.setToolTip('Remove favorite' if fav else 'Add favorite')
-                star.setAccessibleName(star.toolTip()+' '+title)
-                star.setCursor(Qt.PointingHandCursor)
-                color='#ffd477' if fav else '#aaaec5'
-                star.setStyleSheet('QPushButton {color:'+color+';font-size:19px;background:transparent;border:none;padding:0;} QPushButton:hover {background:#423564;color:#ffe198;}')
-                star.clicked.connect(lambda checked=False,key=mid:toggle_star(key))
-                listing.setItemWidget(item,4,star)
-                if key==(p,mid):listing.setCurrentItem(item)
+                shown,_,cost=price_info(o,p,m,rate)
+                matches.append((title,names[p],model_type(m),shown,not fav,p,m,cost))
+        # Stable tie-breaks across providers. Reverse only the amount within each unit.
+        matches.sort(key=lambda row:(row[0].casefold(),row[1],row[6]['id']))
+        if column==3:
+            def by_rate(row):
+                cost=row[7]
+                if cost is None:return (1,)
+                currency,unit,value=cost
+                return (0,currency,unit,-value if descending else value)
+            matches.sort(key=by_rate)
+        elif column==4:matches.sort(key=lambda row:row[4],reverse=bool(descending))
+        elif column==5:matches.sort(key=lambda row:recent.index(row[6]['id']))
+        else:matches.sort(key=lambda row:row[column].casefold(),reverse=bool(descending))
+        for title,provider_name,media,shown,unstarred,p,m,_cost in matches:
+            mid=m['id']
+            fav=not unstarred
+            item=QTreeWidgetItem([title,provider_name,media,shown])
+            item.setData(0,Qt.UserRole,(p,m))
+            item.setToolTip(0,mid)
+            listing.addTopLevelItem(item)
+            star=QPushButton('★' if fav else '☆')
+            star.setAutoDefault(False)
+            star.setFocusPolicy(Qt.NoFocus)
+            star.setToolTip('Remove favorite' if fav else 'Add favorite')
+            star.setAccessibleName(star.toolTip()+' '+title)
+            star.setCursor(Qt.PointingHandCursor)
+            color='#ffd477' if fav else '#aaaec5'
+            star.setStyleSheet('QPushButton {color:'+color+';font-size:19px;background:transparent;border:none;padding:0;} QPushButton:hover {background:#423564;color:#ffe198;}')
+            star.clicked.connect(lambda checked=False,key=mid:toggle_star(key))
+            listing.setItemWidget(item,4,star)
+            if key==(p,mid):listing.setCurrentItem(item)
         if not listing.currentItem() and listing.topLevelItemCount():listing.setCurrentItem(listing.topLevelItem(0))
         details()
-        footer.setText(str(listing.topLevelItemCount())+' models'+('    ·    Load from the workspace provider menu first: '+', '.join(missing) if missing else ''))
+        footer.setText(str(listing.topLevelItemCount())+' models'+('    ·    Rates grouped by currency and unit. Live quotes last.' if column==3 else '')+('    ·    Load from the workspace provider menu first: '+', '.join(missing) if missing else ''))
     def apply(*_):
         item=listing.currentItem()
         if not item:return
@@ -287,6 +319,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         o.model.setCurrentIndex(i)
         d.accept()
     for combo in (mode,audio,sort):combo.currentIndexChanged.connect(fill)
+    sort.currentIndexChanged.connect(lambda *_:QTimer.singleShot(0,listing,listing.scrollToTop))
     favorites.toggled.connect(fill)
     hidden.toggled.connect(fill)
     search.textChanged.connect(fill)

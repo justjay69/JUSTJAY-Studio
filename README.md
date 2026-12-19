@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.8.7 Alpha · AI Creative Workspace for Windows**
+**v0.8.8 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -13,6 +13,10 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 | Kinovi AI | Live, paginated model catalog, including MAGI2 and MiniMax when available | Live credit estimates, submission credit ceiling, task polling and downloads |
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
+
+## Model sorting in v0.8.8 Alpha
+
+Click Rate for the lowest listed rates first within each currency and billing unit. Click again for highest first. Models without a listed rate stay last. Click Model, Provider, Type or the star header to sort those columns. Row stars still toggle favorites. Validate the price for your specific settings before generating.
 
 ## Windows taskbar in v0.8.7 Alpha
 
@@ -88,7 +92,7 @@ See the [Kinovi setup and test guide](KINOVI-TEST.md) for detailed instructions 
 
 1. Download the [repository ZIP](https://github.com/justjay69/JUSTJAY-Studio/archive/refs/heads/main.zip).
 2. Extract the files into a writable Windows folder, such as `C:\JUSTJAY-Studio`. Do not run the application inside the ZIP.
-3. Run `Install.bat` to set up the Python 3.11/3.12 environment and dependencies.
+3. Run `Install.bat`. Setup detects standard 64-bit Python 3.11 through 3.14 and offers Python 3.12 if none is found. If a previous setup left a broken `.venv`, close Studio and rename that folder to an unused backup name before retrying.
 4. Run `Start.bat`, select a provider and enter your own API key locally.
 
 ### Existing installation

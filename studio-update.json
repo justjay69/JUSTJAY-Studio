@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "version": "0.8.7",
-  "notes": "Windows now uses the JUSTJAY Studio taskbar identity after automatic restarts, matching your pinned purple shortcut.",
+  "version": "0.8.8",
+  "notes": "Click Rate to sort lowest first within each currency and billing unit. Click again to reverse. Live quotes stay last. Model, Provider, Type and star headers also sort.",
   "files": {
-    "alpha_ui.py": "15db7aa24f94e33960e813c68ad0b9daec2533573f6e79926a28a8d5ce96a269",
+    "alpha_ui.py": "d6363683d5c96bb48fa9053f8edc5d2895948d1d1ddee053127c51e7e6f25ecf",
     "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
@@ -13,16 +13,16 @@
     "kinovi_ui.py": "eb71bc124a127919bdd174238733af5492bafe71482977f323b6b1e9a9e82ce0",
     "modern_ui.py": "a558986cc632bf33c036abe9ffe95355d453e89090db1447fd0f7e3848365fb2",
     "optimization.py": "75e142be53d515a33f5c5cd60e4b9938125400d883ef3d1e0aa864c07d684a3d",
-    "picker.py": "8285a5f0ff4b598cf5af8b9109dbae7c434a565331957bef7eccf5f5bc0260a9",
+    "picker.py": "09779095759fbb8d93cef4fe3c4d611a9ca77f5f14a70872ba84ac94cfd981ce",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "8b95e8b59471c69b3088820f068eb384ddb80cd98c64fb4ded5dfdd3904ffaed",
+    "studio.py": "468bccdac325a2bd8f193c0a2d363ac8001fb1b84f4e70522d05cbc36ded6c15",
     "studio_caption.py": "639df41378a7eac56ea3f505d9069e93e1805a62ca63738027acebc7879e2a16",
-    "studio_updates.py": "3e3bd61b2cbf7ace46814b65d5c00f31869fa6838ca709ca01fce898ee106a35",
+    "studio_updates.py": "203a8a1a2b034bf4144309d6698a3a0ab2cde910969c831601d92b1d0eb75fd8",
     "thumbnails.py": "4ceb52b6ba1aa8f4a5a4440ffb89abd97b5660b64551f3f2ef03c1e867c0d83e",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "de0aa2855b3c27b5f499639f9d6aced538e0424056bfa555ac7a02c745a5a328",
+    "workbench.py": "0dba18ff1a8a6603d1dfa88bde0ce985403ec901a65090ad70899ddbccec21da",
     "workspace.py": "d7ae65f2f4f88353526adc9d204a03f36a992dc4ab8910bccb7ee10277f9c4c6"
   }
 }
