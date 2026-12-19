@@ -21,6 +21,24 @@ class KinoviUI:
         if ok and k.strip():
             keyring.set_password(SERVICE,'api',k.strip());self.kkey=k.strip();self.kinovi_models=[];self.kinovi_contracts={};self.models=[];self.current=None;self.schema={};self.invalidate();self.kinovi_refresh()
 
+    def load_kinovi_picker(self):
+        """Read the catalog without switching the workspace or loading a contract."""
+        if not self.kkey or self.kinovi_models:return
+        if any(kind in ('kinovi_refresh','kinovi_picker') for _,kind in self.jobs.values()):return
+        if self.provider=='kinovi':
+            self.kinovi_refresh()
+            return
+        key=self.kkey
+        def work(status):
+            try:models=Kinovi(key).connect().catalog()
+            except Exception:return []
+            try:return attach_public_rates(models,public_rates())
+            except Exception:return models  # Optional pricing must not hide the catalog.
+        def done(models):
+            if self.kkey==key and self.provider!='kinovi' and not self.kinovi_models:
+                self.kinovi_models=models
+        self.task(work,done,kind='kinovi_picker')
+
     def kinovi_refresh(self):
         if not self.kkey:return self.note('Enter your Kinovi API key first.')
         key=self.kkey
@@ -34,7 +52,7 @@ class KinoviUI:
             self.remember_creative_settings()
             self.kinovi_models,self.kinovi_account=x;self.models=self.kinovi_models;self.kinovi_contracts={};self.current=None;self.schema={};self.fields={};self.kinovi_balance_display(self.kinovi_account);self.kinovi_filter()
             self.note(f'Kinovi: loaded {len(self.models)} live models')
-        self.task(work,done)
+        self.task(work,done,kind='kinovi_refresh')
 
     def kinovi_balance_display(self,d):
         value=next((d[k] for k in ('credits','creditBalance','creditsBalance','balance','availableCredits') if isinstance(d.get(k),(int,float,str))),None)
