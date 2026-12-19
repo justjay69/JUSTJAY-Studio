@@ -416,7 +416,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.11 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.12 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -863,6 +863,24 @@ class Window(QMainWindow, KinoviUI):
     def folder(self):
         p=QFileDialog.getExistingDirectory(self,'Output folder',str(self.output()))
         if p:self.cfg['output']=p;save(self.cfg)
+    def load_mart_picker(self):
+        if not self.key:return
+        if any(kind in ('mart_refresh','mart_picker') for _,kind in self.jobs.values()):return
+        if self.provider=='mart':
+            self.refresh()
+            return
+        if self.mart_models:return
+        key=self.key
+        def work(status):
+            try:data=API(key).call('GET','/v1/models?type=image,video')
+            except Exception:return []
+            rows=data.get('data') if isinstance(data,dict) else data
+            if not isinstance(rows,list):return []
+            return [m for m in rows if isinstance(m,dict) and isinstance(m.get('id'),str) and m['id']]
+        def done(models):
+            if key==self.key and self.provider!='mart' and not self.mart_models:
+                self.mart_models=models
+        self.task(work,done,kind='mart_picker')
     def refresh(self):
         if self.provider=="kinovi":return self.kinovi_refresh()
         if self.provider=="vivix":return
@@ -872,7 +890,7 @@ class Window(QMainWindow, KinoviUI):
         def done(x):
             if a.key!=self.key or self.provider!="mart":return
             data,b=x;self.models=data.get('data',[]) if isinstance(data,dict) else data;self.set_balance(b);self.filter_models()
-        self.task(work,done)
+        self.task(work,done,kind='mart_refresh')
     def compare_prices(self):
         if self.provider=="kinovi":return self.kinovi_prices()
         if self.provider=="vivix":return

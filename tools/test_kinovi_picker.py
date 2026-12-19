@@ -65,4 +65,64 @@ class Catalog(unittest.TestCase):
             alpha_ui.browse(o,{},studio.model_type,studio.rate,studio.model_mode,None)
             self.assertEqual(client.catalog.call_count,2)
             client.call.assert_not_called()
+    def test_from_kinovi_to_mart(self):
+        from PySide6.QtWidgets import QLineEdit
+        from unittest.mock import Mock
+        app=QApplication.instance() or QApplication([])
+        o=Workspace()
+        o.resize(1400,900)
+        o.provider='kinovi'
+        o.models=o.kinovi_models=[dict(id='wan',type='video')]
+        o.mart_models=[]
+        o.hidden_ids=lambda:set()
+        o.cfg={}
+        o.jobs={}
+        o.model_cache={}
+        o.key='test'
+        o.kkey='other'
+        o.load_mart_picker=lambda:studio.Window.load_mart_picker(o)
+        o.model=QComboBox()
+        o.model.addItem('wan',o.models[0])
+        o.provider_select=QComboBox()
+        o.provider_select.addItem('Kinovi AI','kinovi')
+        o.provider_select.addItem('MartLLM','mart')
+        o.search=QLineEdit()
+        for attr,label in [('mode','All modes'),('kind','All'),('audio_filter','All audio'),('sort','Name')]:
+            combo=QComboBox()
+            combo.addItem(label)
+            setattr(o,attr,combo)
+        for attr in ('info','form','budget_panel','qbtn','balance','show_hidden','model_count','hide_model_button'):
+            setattr(o,attr,Mock())
+        o.provider_widgets=[]
+        o.fields={}
+        o.show_hidden.isChecked.return_value=False
+        o.remember_creative_settings=Mock()
+        o.values=lambda:{}
+        o.invalidate=Mock()
+        o.refresh=Mock()
+        o.detail=Mock()
+        o.filter_models=lambda:studio.Window.filter_models(o)
+        o.provider_select.currentIndexChanged.connect(lambda *_:studio.Window.switch_provider(o))
+        def exercise(d):
+            d.show()
+            app.processEvents()
+            scope=next(w for w in d.findChildren(QComboBox) if w.findData('mart')>=0)
+            tree=d.findChild(QTreeWidget)
+            scope.setCurrentText('MartLLM')
+            scope.setCurrentText('All loaded providers')
+            scope.setCurrentText('MartLLM')
+            self.assertEqual(len(o.jobs),1)
+            o.complete()
+            self.assertEqual(tree.topLevelItemCount(),2)
+            self.assertEqual(o.provider,'kinovi')
+            self.assertEqual(o.model.currentData()['id'],'wan')
+            tree.setCurrentItem(tree.topLevelItem(1))
+            next(b for b in d.findChildren(QPushButton) if b.text()=='Select model').click()
+            self.assertEqual(d.result(),QDialog.Accepted)
+            self.assertEqual(o.provider,'mart')
+            self.assertEqual(o.model.currentData()['id'],'selected')
+        with patch.object(QDialog,'exec',exercise),patch.object(studio,'save'),patch.object(studio.API,'call') as api:
+            api.return_value={'data':[dict(id='first',type='image'),dict(id='selected',type='video')]}
+            alpha_ui.browse(o,{},studio.model_type,studio.rate,studio.model_mode,None)
+            api.assert_called_once_with('GET','/v1/models?type=image,video')
 if __name__=='__main__':unittest.main()

@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "version": "0.8.11",
-  "notes": "Load Kinovi models directly in the model picker using your saved key. See loading status and retry if needed without switching the workspace first.",
+  "version": "0.8.12",
+  "notes": "Switch between Kinovi and MartLLM in the model picker. Missing catalogs now load in either direction with your saved keys.",
   "files": {
-    "alpha_ui.py": "ec95151740e3b2bf2c35bc5f6b4d57119bf510a37343766b3a8756181dc75e92",
+    "alpha_ui.py": "5f999405808b0c8d9f56ba37480930f1de5c4de195ea95b51acc75a62f243260",
     "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "d1db68dbc50173971bf7dbeaa7d1e451703ceb3e582036d8d96a5900dc09d378",
+    "studio.py": "1b7c5f93fa79c4a7e3c20beb5ea5a57feb84001834419e45e3e0916f0587b01c",
     "studio_caption.py": "639df41378a7eac56ea3f505d9069e93e1805a62ca63738027acebc7879e2a16",
-    "studio_updates.py": "56b8dd50d1107527e62120a676cf07270b3710d583d71046402a3b7d6e96f1ae",
+    "studio_updates.py": "8cf9d6d3f425884ef0736a600cf298a4f95a2f4efdaad7625e5c28b29fa2da34",
     "thumbnails.py": "4ceb52b6ba1aa8f4a5a4440ffb89abd97b5660b64551f3f2ef03c1e867c0d83e",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "127e6780efbecce571b244900ab2bb00866bbf3a2aa6e565c02452589c5dc886",
+    "workbench.py": "153941b2f500d07a45e9dcbffd49c3945b7743b9b92a11e80e74c9038df38679",
     "workspace.py": "d7ae65f2f4f88353526adc9d204a03f36a992dc4ab8910bccb7ee10277f9c4c6"
   }
 }

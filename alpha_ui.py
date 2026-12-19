@@ -180,20 +180,30 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     footer=label('')
     footer.setWordWrap(True)
     layout.addWidget(footer)
-    retry=QPushButton('Retry Kinovi')
-    retry.setAutoDefault(False)
-    panel.insertWidget(panel.indexOf(favorite_button),retry)
-    def loading_kinovi():
-        return any(kind in ('kinovi_refresh','kinovi_picker') for _,kind in getattr(o,'jobs',{}).values())
-    def need_kinovi():
-        return provider.currentData() in ('kinovi','') and not (o.models if o.provider=='kinovi' else o.kinovi_models)
-    def request_kinovi():
-        if need_kinovi() and getattr(o,'kkey','') and not loading_kinovi():
-            o.load_kinovi_picker()
-    def kinovi_status():
-        if not getattr(o,'kkey',''):return 'Select Kinovi AI in the workspace and add your API key.'
-        if loading_kinovi():return 'Loading Kinovi models…'
-        return 'Kinovi returned no models. Check your key or connection and retry.'
+    keys={'mart':'key','kinovi':'kkey'}
+    retries={}
+    for code,title in [('mart','MartLLM'),('kinovi','Kinovi')]:
+        button=QPushButton('Retry '+title)
+        button.setAutoDefault(False)
+        panel.insertWidget(panel.indexOf(favorite_button),button)
+        retries[code]=button
+    def loading(code):
+        return any(kind in (code+'_refresh',code+'_picker') for _,kind in getattr(o,'jobs',{}).values())
+    def has_key(code):
+        return bool(getattr(o,keys[code],''))
+    def missing_catalogs():
+        rows=catalog()
+        return [code for code in keys if provider.currentData() in (code,'') and not rows[code]]
+    def request_catalogs(only=None):
+        for code in missing_catalogs():
+            if (only is None or code==only) and has_key(code) and not loading(code):
+                if code=='mart':o.load_mart_picker()
+                else:o.load_kinovi_picker()
+    def catalog_status(code):
+        title=names[code]
+        if not has_key(code):return f'Select {title} in the workspace and add your API key.'
+        if loading(code):return f'Loading {title} models…'
+        return f'{title} returned no models. Check your key or connection and retry.'
     def catalog():
         rows={'mart':o.mart_models,'kinovi':o.kinovi_models,
               'vivix':[dict(id=k,display_name=v,type='video') for k,v in vivix.items()]}
@@ -205,9 +215,10 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         favorite_button.setVisible(bool(item))
         if not item:
             source.setText('')
-            if need_kinovi():
-                name.setText('Kinovi AI')
-                info.setText(kinovi_status())
+            missing=missing_catalogs()
+            if missing:
+                name.setText(' / '.join(names[c] for c in missing))
+                info.setText('\n'.join(catalog_status(c) for c in missing))
                 return
             name.setText('No matches' if o.models or provider.currentData()!=o.provider else 'Catalog unavailable')
             info.setText('Try a different search or refresh the provider from the workspace.')
@@ -251,7 +262,6 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         listing.clear()
         terms=search.text().casefold().split()
         manage.setVisible(provider.currentData()==o.provider and o.provider!='vivix')
-        missing=[]
         matches=[]
         column,descending=divmod(sort.currentIndex(),2)
         recent=o.cfg.get('recent',[])
@@ -259,7 +269,6 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         if column<5:header.setSortIndicator(column,Qt.DescendingOrder if descending else Qt.AscendingOrder)
         for p,rows in catalog().items():
             if provider.currentData() and provider.currentData()!=p:continue
-            if not rows and p!='kinovi':missing.append(names[p])
             for m in rows:
                 if sort.currentText()=='Recent' and m['id'] not in recent:continue
                 if mode.currentIndex() and mode_of(m)!=mode.currentText():continue
@@ -305,13 +314,18 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             if key==(p,mid):listing.setCurrentItem(item)
         if not listing.currentItem() and listing.topLevelItemCount():listing.setCurrentItem(listing.topLevelItem(0))
         details()
-        retry.setVisible(need_kinovi() and bool(getattr(o,'kkey','')) and not loading_kinovi())
-        footer.setText(str(listing.topLevelItemCount())+' models'+('    ·    Rates grouped by currency and unit. Live quotes last.' if column==3 else '')+('    ·    Load from the workspace provider menu first: '+', '.join(missing) if missing else '')+('    ·    '+kinovi_status() if need_kinovi() else ''))
+        missing=missing_catalogs()
+        for code,button in retries.items():
+            button.setVisible(code in missing and has_key(code) and not loading(code))
+        messages=[str(listing.topLevelItemCount())+' models']
+        if column==3:messages.append('Rates grouped by currency and unit. Live quotes last.')
+        messages.extend(catalog_status(code) for code in missing)
+        footer.setText('    ·    '.join(messages))
     def apply(*_):
         item=listing.currentItem()
         if not item:return
         p,m=item.data(0,Qt.UserRole)
-        if any(kind!='kinovi_picker' for _,kind in o.jobs.values()):
+        if any(kind not in ('kinovi_picker','mart_picker') for _,kind in o.jobs.values()):
             QMessageBox.information(d,'Studio busy','Wait for the current operation to finish.')
             return
         # Preserve filters whenever the requested row is already available.
@@ -362,17 +376,18 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     sort.currentIndexChanged.connect(remember_view)
     def change_scope(*_):
         restore_view()
-        request_kinovi()
+        request_catalogs()
         fill()
-    retry.clicked.connect(lambda *_:(request_kinovi(),fill()))
+    for code,button in retries.items():
+        button.clicked.connect(lambda checked=False,c=code:(request_catalogs(c),fill()))
     provider.currentIndexChanged.connect(change_scope)
     # A live catalog may finish loading while this modal picker is open.
     from PySide6.QtCore import QTimer
     refresh_timer=QTimer(d)
     refresh_timer.setInterval(350)
     def revision():
-        return (o.provider,id(o.models),len(o.models),id(o.kinovi_models),len(o.kinovi_models),loading_kinovi())
-    request_kinovi()
+        return (o.provider,id(o.models),len(o.models),id(o.kinovi_models),len(o.kinovi_models),id(o.mart_models),len(o.mart_models),loading("mart"),loading("kinovi"))
+    request_catalogs()
     last=[revision()]
     def refresh_if_changed():
         if last[0]!=revision():
