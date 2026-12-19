@@ -4,7 +4,7 @@ from datetime import datetime
 import hashlib, json, os, queue, re, shutil, subprocess, sys, tempfile, threading
 import requests
 
-VERSION = '0.8.14'
+VERSION = '0.8.15'
 ROOT = Path(__file__).resolve().parent
 REPO = 'justjay69/JUSTJAY-Studio'
 MANIFEST = 'studio-update.json'

@@ -55,20 +55,119 @@ class Library:
         if p.is_file():return p
         # Legacy filename matches are not proof of identity; leave for manual relink.
         return p
-    def add(self,path,kind):
-        path=Path(path);h=hashlib.sha256()
-        with path.open('rb') as f:
-            for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
-        digest=h.hexdigest()
+    def import_media(self,parent,paths,kind_for,refresh):
+        from PySide6.QtCore import Qt,QTimer
+        from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QProgressBar,QPushButton,QMessageBox
+        from concurrent.futures import ThreadPoolExecutor,CancelledError
+        from threading import Event
+        import tempfile
+        paths=list(map(Path,paths))
+        if not paths:return
+        stop=Event()
+        class Meter(QDialog):
+            def reject(self):
+                stop.set()
+                cancel.setEnabled(False)
+                cancel.setText('Stopping…')
+        dialog=Meter(parent)
+        dialog.setWindowTitle('Importing media')
+        dialog.setFixedWidth(460)
+        layout=QVBoxLayout(dialog)
+        heading=QLabel()
+        name=QLabel()
+        name.setTextFormat(Qt.PlainText)
+        bar=QProgressBar()
+        bar.setRange(0,1000)
+        bar.setAlignment(Qt.AlignCenter)
+        bar.setStyleSheet("QProgressBar {border:1px solid #51476e;border-radius:6px;background:#141522;color:white;height:24px;} QProgressBar::chunk {background:#7144c9;border-radius:5px;}")
+        cancel=QPushButton('Cancel')
+        cancel.clicked.connect(dialog.reject)
+        for widget in (heading,name,bar,cancel):layout.addWidget(widget)
+        errors=[]
+        self.root.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=self.root,prefix='.import-') as folder, ThreadPoolExecutor(max_workers=1) as pool:
+            tmp=Path(folder)/'media.part'
+            fraction=0.0
+            def stage(p):
+                nonlocal fraction
+                kind=kind_for(p)
+                size=p.stat().st_size
+                h=hashlib.sha256()
+                with p.open('rb') as source,tmp.open('wb') as dest:
+                    for chunk in iter(lambda:source.read(1024*1024),b''):
+                        if stop.is_set():raise CancelledError
+                        dest.write(chunk)
+                        h.update(chunk)
+                        fraction=min(.99,dest.tell()/max(1,size))
+                info=p.stat()
+                os.utime(tmp,ns=(info.st_atime_ns,info.st_mtime_ns))
+                return kind,h.hexdigest()
+            i=0
+            job=None
+            def advance():
+                nonlocal i,job,fraction
+                if job is not None and job.done():
+                    try:
+                        kind,digest=job.result()
+                        if not stop.is_set():
+                            self.add(paths[i],kind,prepared=(digest,tmp))
+                    except CancelledError:pass
+                    except Exception as exc:errors.append(f'{paths[i].name} — {exc}')
+                    job=None
+                    i+=1
+                if job is None:
+                    if stop.is_set() or i==len(paths):
+                        timer.stop()
+                        if not stop.is_set():bar.setValue(1000)
+                        heading.setText('Refreshing Media Library…')
+                        name.clear()
+                        cancel.setEnabled(False)
+                        def finish():
+                            try:refresh()
+                            finally:dialog.accept()
+                        QTimer.singleShot(30,finish)
+                        return
+                    p=paths[i]
+                    heading.setText(f'Importing file {i+1} of {len(paths)}')
+                    name.setText(name.fontMetrics().elidedText(p.name,Qt.ElideMiddle,410))
+                    name.setToolTip(p.name)
+                    fraction=0.0
+                    job=pool.submit(stage,p)
+                bar.setValue(int(1000*(i+fraction)/len(paths)))
+            timer=QTimer(dialog)
+            timer.timeout.connect(advance)
+            timer.start(20)
+            advance()
+            dialog.exec()
+            timer.stop()
+        if errors:
+            box=QMessageBox(parent)
+            box.setWindowTitle('Media Library')
+            box.setText(f'{len(errors)} file(s) could not be imported.')
+            box.setDetailedText(chr(10).join(errors))
+            box.exec()
+        dialog.deleteLater()
+
+    def add(self,path,kind,prepared=None):
+        path=Path(path)
+        if prepared is None:
+            h=hashlib.sha256()
+            with path.open('rb') as f:
+                for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
+            digest=h.hexdigest()
+        else:digest,tmp=prepared
+        def store(target):
+            if prepared is None:shutil.copy2(path,target)
+            else:os.replace(tmp,target)
         for item in self.items:
             if item['id']==digest:
                 if not self.path(item).exists():
-                    self.path(item).parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,self.path(item))
+                    self.path(item).parent.mkdir(parents=True,exist_ok=True);store(self.path(item))
                 if item.get('trashed'):
                     self.set_trashed([item],False)
                 return item
         dest=Path(kind+'s')/(digest[:20]+path.suffix.lower());target=self.root/dest;target.parent.mkdir(parents=True,exist_ok=True)
-        if path.resolve()!=target.resolve():shutil.copy2(path,target)
+        if path.resolve()!=target.resolve():store(target)
         item=dict(id=digest,file=dest.as_posix(),name=path.stem,original=path.name,kind=kind,category='Uncategorized',description='',favorite=False,created=datetime.now(timezone.utc).isoformat());self.items.append(item)
         try:self.save()
         except Exception:self.items.pop();raise
