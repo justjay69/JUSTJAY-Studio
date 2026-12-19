@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "version": "0.8.9",
-  "notes": "Compare Kinovi public USD starting rates in the model list. Settings and reference media may change your cost. Validate live credits before generating.",
+  "version": "0.8.10",
+  "notes": "Studio remembers your last model type across providers and restarts. Favorites and sort order are saved per provider.",
   "files": {
-    "alpha_ui.py": "d6363683d5c96bb48fa9053f8edc5d2895948d1d1ddee053127c51e7e6f25ecf",
+    "alpha_ui.py": "e7b7e67f1735f27c5dd56cb74e28d0b2e587a558fa0ecf7a361142af51266668",
     "continuation.py": "e85909029831d1419be7720b4297be71a9bfb8629ab362e1f2fe06ff86cc3d0a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "3ed62b075d4f307b25c211fdb7d7f3dd22ad8f5853fe16e88f34b81c497c7385",
+    "studio.py": "459199cad30b272272f40577f8060309a968c1b21eafdda04b722a97dbd3bcfb",
     "studio_caption.py": "639df41378a7eac56ea3f505d9069e93e1805a62ca63738027acebc7879e2a16",
-    "studio_updates.py": "4aa8a3eab89ea38285c45791b3225dce8b845abeaf61d5a046f2a625a0772d80",
+    "studio_updates.py": "786e3234c0d0f08e4474ab80971e644e3953f25326ff59b326c9e825480db9ab",
     "thumbnails.py": "4ceb52b6ba1aa8f4a5a4440ffb89abd97b5660b64551f3f2ef03c1e867c0d83e",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "cc76a292bea8094c35511b6faaef5f633616918b1779ee88bb1ce93d21476f87",
+    "workbench.py": "b59ab8fc6542b034fc421f628250aa29854addbfcdda38e1b57fff6e1f158a13",
     "workspace.py": "d7ae65f2f4f88353526adc9d204a03f36a992dc4ab8910bccb7ee10277f9c4c6"
   }
 }

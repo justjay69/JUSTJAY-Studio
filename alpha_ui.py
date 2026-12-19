@@ -98,7 +98,6 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     favorites.setObjectName('favoritesOnly')
     favorites.setToolTip('Show only starred models without changing saved favorites')
     favorites.setCheckable(True)
-    favorites.setChecked(bool(current_id and current_id in o.cfg.get('favorites',[])))
     favorites.setCursor(Qt.PointingHandCursor)
     favorites.setStyleSheet('QPushButton:checked {background:#463364;color:#ffda78;border:1px solid #a783ed;}')
     bar.addWidget(favorites)
@@ -323,9 +322,27 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     favorites.toggled.connect(fill)
     hidden.toggled.connect(fill)
     search.textChanged.connect(fill)
+    # Keep the workspace provider as the opening scope. Comparison has its own view.
+    saved=o.cfg.get('model_picker_views')
+    views=dict(saved) if isinstance(saved,dict) else {}
+    kind.setCurrentIndex(max(0,kind.findText(str(o.cfg.get('model_picker_type','')))))
+    def scope():
+        return provider.currentData() or 'all'
+    def restore_view():
+        view=views.get(scope())
+        if not isinstance(view,dict):view={}
+        default=scope()==o.provider and current_id in o.cfg.get('favorites',[])
+        with QSignalBlocker(favorites),QSignalBlocker(sort):
+            favorites.setChecked(view.get('favorites',default) is True)
+            sort.setCurrentIndex(max(0,sort.findText(str(view.get('sort','')))))
+    def remember_view(*_):
+        views[scope()]={'favorites':favorites.isChecked(),
+                        'sort':sort.currentText()}
+    restore_view()
+    favorites.toggled.connect(remember_view)
+    sort.currentIndexChanged.connect(remember_view)
     def change_scope(*_):
-        # Changing scope should expose non-starred models for comparison.
-        with QSignalBlocker(favorites):favorites.setChecked(False)
+        restore_view()
         fill()
     provider.currentIndexChanged.connect(change_scope)
     # A live catalog may finish loading while this modal picker is open.
@@ -354,6 +371,12 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     QTimer.singleShot(0,listing,reveal_current)
     search.setFocus()
     d.exec()
+    if (views and views!=saved) or kind.currentText()!=o.cfg.get('model_picker_type','All types'):
+        o.cfg['model_picker_type']=kind.currentText()
+        o.cfg['model_picker_views']=views
+        try:o.kinovi_save()
+        except OSError as e:
+            QMessageBox.warning(o,'Model filters','Could not save filters for the next launch. '+str(e))
     d.deleteLater()
 
 def inspector(body, grid, library, thumbs, use, preview, replacing):

@@ -67,4 +67,64 @@ class Sorting(unittest.TestCase):
             d.close()
         with patch.object(QDialog,'exec',exercise):
             alpha_ui.browse(o,{'w12':'W1.2'},studio.model_type,studio.rate,studio.model_mode,None)
+    def test_remember_filters(self):
+        from tempfile import TemporaryDirectory
+        app=QApplication.instance() or QApplication([])
+        o=QWidget()
+        o.resize(1400,900)
+        o.mode,o.audio_filter,o.model=QComboBox(),QComboBox(),QComboBox()
+        o.mode.addItem('All modes')
+        o.audio_filter.addItem('All audio')
+        o.hidden_ids=lambda:set()
+        o.mart_models=[dict(id='one',type='image'),dict(id='two',type='video')]
+        o.kinovi_models=[dict(id='three',type='video')]
+        o.model_cache={}
+        o.provider='mart'
+        o.models=o.mart_models
+        o.kinovi_save=lambda:studio.save(o.cfg)
+        o.model.addItem('two',o.models[1])
+        o.jobs={}
+        def run(expected,change=None):
+            o.cfg=studio.load()
+            def exercise(d):
+                combos=d.findChildren(QComboBox)
+                kind=next(w for w in combos if w.findText('All types')>=0)
+                provider=next(w for w in combos if w.findData('kinovi')>=0)
+                fav=d.findChild(QPushButton,'favoritesOnly')
+                sort=next(w for w in combos if w.findText('Lowest rate')>=0)
+                self.assertEqual((kind.currentText(),fav.isChecked(),sort.currentText()),expected)
+                self.assertEqual(provider.currentData(),o.provider)
+                self.assertEqual(d.findChild(QLineEdit).text(),'')
+                if change=='Video':
+                    kind.setCurrentText(change)
+                    fav.click()
+                    sort.setCurrentText('Lowest rate')
+                    provider.setCurrentText('Kinovi AI')
+                    self.assertEqual(kind.currentText(),'Video')
+                    self.assertFalse(fav.isChecked())
+                    provider.setCurrentText('MartLLM')
+                    self.assertTrue(fav.isChecked())
+                    fav.click()
+                    o.cfg['favorites']=['two']
+                    d.findChild(QLineEdit).setText('two')
+                    next(w for w in d.findChildren(QPushButton) if w.text()=='Select model').click()
+                    self.assertEqual(d.result(),QDialog.Accepted)
+                    return
+                if change=='star':fav.click()
+                elif change:kind.setCurrentText(change)
+                d.reject()
+            with patch.object(QDialog,'exec',exercise):
+                alpha_ui.browse(o,{},studio.model_type,studio.rate,studio.model_mode,None)
+        with TemporaryDirectory() as temp,patch.object(studio,'SET',Path(temp)/'settings.json'):
+            run(('All types',False,'Name A–Z'),'Video')
+            run(('Video',False,'Lowest rate'),'star')
+            run(('Video',True,'Lowest rate'))
+            o.provider='kinovi'
+            o.models=o.kinovi_models
+            o.model.clear()
+            run(('Video',False,'Name A–Z'),'Image')
+            o.provider='mart'
+            o.models=o.mart_models
+            run(('Image',True,'Lowest rate'),'All types')
+            run(('All types',True,'Lowest rate'))
 if __name__=='__main__':unittest.main()
