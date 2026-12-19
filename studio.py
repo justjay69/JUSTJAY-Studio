@@ -19,7 +19,7 @@ from spending import authorized_limit
 from vivix import Vivix, MODELS as VIVIX_MODELS, SERVICE as VIVIX_SERVICE
 from export_media import export_name, copy_media
 from optimization import prepare_image
-from thumbnails import VideoThumbnails
+from thumbnails import VideoThumbnails, AudioThumbnails
 from reference_thumbnails import reference_key, duration_label, read_video_reference, read_audio_reference
 from concurrent.futures import ThreadPoolExecutor
 from workspace import Library, write_json, publish_new, save_creation, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
@@ -416,7 +416,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.12 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.8.13 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -1276,6 +1276,7 @@ class Window(QMainWindow, KinoviUI):
         manage.clicked.connect(lambda:category_action('new'));rename.clicked.connect(lambda:category_action('rename'));delete.clicked.connect(lambda:category_action('remove'))
         rebuild_categories()
         thumbs=VideoThumbnails(self.library.root/'Thumbnails',d)
+        audio_thumbs=AudioThumbnails(thumbs,d)
         # Explicit geometry avoids Qt's cached/default item size clipping thumbnails.
         grid.setWordWrap(False);grid.setUniformItemSizes(False);grid.setSpacing(6)
         grid.setMovement(QListView.Static)
@@ -1333,9 +1334,14 @@ class Window(QMainWindow, KinoviUI):
             if pix.isNull():return
             painter=QPainter(pix);painter.fillRect(0,max(0,pix.height()-24),pix.width(),24,QColor(0,0,0,190));painter.setPen(QColor('white'));painter.drawText(5,pix.height()-7,f'▶  {ms//60000}:{ms//1000%60:02d}');painter.end();item.setIcon(QIcon(pix))
         def thumb_ready(path):
+            assets={a['id']:a for a in self.library.items}
             for i in range(grid.count()):
-                item=grid.item(i);a=next((a for a in self.library.items if a['id']==item.data(Qt.UserRole)),None)
-                if a and str(self.library.path(a))==path:video_icon(item,Path(path))
+                item=grid.item(i)
+                a=assets.get(item.data(Qt.UserRole))
+                if a and str(self.library.path(a))==path:
+                    if a['kind']=='Audio':item.setIcon(QIcon(audio_thumbs.tile(path)))
+                    elif a['kind']=='Video':video_icon(item,Path(path))
+        audio_thumbs.ready.connect(thumbs.ready.emit)
         thumbs.ready.connect(thumb_ready)
         def refresh():
             rebuild_categories();grid.clear();q=search.text().lower();mode,cat=current_filter()
@@ -1359,6 +1365,7 @@ class Window(QMainWindow, KinoviUI):
                     img=reader.read()
                     item.setIcon(self.style().standardIcon(QStyle.SP_FileIcon) if img.isNull() else QIcon(QPixmap.fromImage(img)))
                 elif a['kind']=='Video':video_icon(item,p)
+                elif a['kind']=='Audio':item.setIcon(QIcon(audio_thumbs.tile(p)))
                 else:item.setIcon(self.style().standardIcon(QStyle.SP_FileIcon))
                 grid.addItem(item)
             storage_update()
@@ -1416,6 +1423,7 @@ class Window(QMainWindow, KinoviUI):
         def regenerate():
             for a in selected():
                 if a['kind']=='Video':thumbs.request(self.library.path(a),force=True)
+                elif a['kind']=='Audio':audio_thumbs.tile(self.library.path(a),force=True)
         def context_menu(pos):
             item=grid.itemAt(pos)
             if not item:return
@@ -1474,10 +1482,10 @@ class Window(QMainWindow, KinoviUI):
             for a in items:
                 try:
                     path=self.library.path(a)
-                    key=thumbs.key(path) if path.is_file() and a['kind']=='Video' else None
+                    key=thumbs.key(path) if path.is_file() and a['kind'] in ('Video','Audio') else None
                     self.library.purge(a)
                     if key:
-                        for ext in ('.jpg','.json'):(thumbs.root/(key+ext)).unlink(missing_ok=True)
+                        for ext in ('.jpg','.json','.audio.json'):(thumbs.root/(key+ext)).unlink(missing_ok=True)
                 except Exception as e:errors.append(a['name']+': '+str(e))
             refresh();self.render_refs();self.invalidate()
             if errors:QMessageBox.warning(d,'Cleanup incomplete','\n'.join(errors))
@@ -1507,7 +1515,7 @@ class Window(QMainWindow, KinoviUI):
         for label,fn in [('Import',import_files),('Edit details',edit),('Categorize',bulk_category),('Toggle favorite',favorite),('Hide',remove_assets),('Unhide',unhide),('Close',d.reject)]:
             b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b)
         alpha_ui.inspector(body,grid,self.library,thumbs,use,preview,replacing)
-        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing else preview());view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))));resize_icons(sizes.currentIndex());d.exec();self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex());save(self.cfg);thumbs.close();d.deleteLater()
+        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing else preview());view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))));resize_icons(sizes.currentIndex());d.exec();self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex());save(self.cfg);audio_thumbs.close();thumbs.close();d.deleteLater()
     def history_dialog(self):
         d=QDialog(self);d.setWindowTitle('JUSTJAY / GENERATION HISTORY');d.resize(950,650);l=QVBoxLayout(d);search=QLineEdit();search.setPlaceholderText('Search creation name, model or prompt');l.addWidget(search)
         table=QTableWidget(0,6);table.setHorizontalHeaderLabels(['Date','Model','Status','Cost (USD / credits)','Prompt','Output']);table.setSelectionBehavior(QAbstractItemView.SelectRows);table.setSelectionMode(QAbstractItemView.SingleSelection);table.setEditTriggers(QAbstractItemView.NoEditTriggers);table.horizontalHeader().setStretchLastSection(True);l.addWidget(table,1)

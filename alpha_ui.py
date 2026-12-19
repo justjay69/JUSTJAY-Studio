@@ -476,6 +476,7 @@ def inspector(body, grid, library, thumbs, use, preview, replacing):
                 path,ms=cached
                 pix=QPixmap(str(path))
                 fields.append(f'{ms//60000}:{ms//1000%60:02d}')
+        elif a['kind']=='Audio':pix=items[0].icon().pixmap(520,300)
         if pix.isNull():pix=items[0].icon().pixmap(64,64)
         else:pix=pix.scaled(picture.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation)
         picture.setPixmap(pix)

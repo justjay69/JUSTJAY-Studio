@@ -62,3 +62,129 @@ class VideoThumbnails(QObject):
         self.ready.emit(path);QTimer.singleShot(0,self.next)
     def close(self):
         self.closed=True;self.queue.clear();self.active=None;self.timeout.stop();self.player.stop();self.player.setSource(QUrl())
+
+from PySide6.QtCore import QProcess, QRectF, QPointF
+from PySide6.QtGui import QPainter, QPixmap, QColor, QLinearGradient, QPolygonF, QPen, QFont
+from continuation import ffmpeg
+
+def audio_tile(peaks=(),ms=0):
+    """High resolution tile, including a speaker fallback during decoding."""
+    pix=QPixmap(520,300)
+    pix.fill(Qt.transparent)
+    p=QPainter(pix)
+    try:
+        p.setRenderHint(QPainter.Antialiasing)
+        bg=QLinearGradient(0,0,520,300)
+        bg.setColorAt(0,QColor('#332454'))
+        bg.setColorAt(1,QColor('#101931'))
+        p.setPen(Qt.NoPen)
+        p.setBrush(bg)
+        p.drawRoundedRect(QRectF(0,0,520,300),22,22)
+        if peaks:
+            ink=QLinearGradient(26,0,494,0)
+            ink.setColorAt(0,QColor('#b88aff'))
+            ink.setColorAt(.52,QColor('#988cff'))
+            ink.setColorAt(1,QColor('#59e4da'))
+            p.setBrush(ink)
+            for i,v in enumerate(peaks):
+                h=max(6,164*v)
+                p.drawRoundedRect(QRectF(27+i*12,114-h/2,8,h),4,4)
+            p.fillRect(0,229,520,47,QColor('#101325'))
+            p.setBrush(QColor('#101325'))
+            p.drawRoundedRect(QRectF(0,236,520,64),22,22)
+            p.setPen(QColor('#f0efff'))
+            f=QFont('Segoe UI')
+            f.setPixelSize(50)
+            f.setWeight(QFont.DemiBold)
+            p.setFont(f)
+            label=f'{ms/1000:.2f}s' if ms<10000 else f'{ms//60000}:{ms//1000%60:02d}'
+            p.drawText(QRectF(92,229,402,70),Qt.AlignVCenter|Qt.AlignLeft,label)
+            p.translate(55,264)
+        else:
+            p.translate(260,150)
+            p.scale(2.7,2.7)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor('#d2baff'))
+        p.drawPolygon(QPolygonF([QPointF(x,y) for x,y in
+            [(-28,-9),(-17,-9),(-3,-21),(-3,21),(-17,9),(-28,9)]]))
+        p.setPen(QPen(QColor('#b7a2ff'),5,Qt.SolidLine,Qt.RoundCap))
+        for r in (14,25):p.drawArc(QRectF(-r,-r,r*2,r*2),-45*16,90*16)
+    finally:p.end()
+    return pix
+
+class AudioThumbnails(QObject):
+    ready=Signal(str)
+    def __init__(self,thumbs,parent):
+        super().__init__(parent)
+        self.thumbs=thumbs
+        self.queue={}
+        self.active=None
+        self.failed=set()
+        self.closed=False
+        self.placeholder=audio_tile()
+        self.decoder=QProcess(self)
+        self.decoder.finished.connect(self.finish)
+        self.decoder.errorOccurred.connect(self.error)
+        self.timer=QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.decoder.kill)
+
+    def tile(self,path,force=False):
+        try:key=self.thumbs.key(path)
+        except OSError:return self.placeholder
+        cache=self.thumbs.root/(key+'.audio.json')
+        if force:self.failed.discard(key)
+        elif cache.is_file():
+            try:
+                peaks,ms=json.loads(cache.read_text())
+                if (isinstance(ms,int) and ms>0 and isinstance(peaks,list) and len(peaks)==39
+                    and all(isinstance(v,(int,float)) and 0<=v<=1 for v in peaks)):
+                    return audio_tile(peaks,ms)
+            except (OSError,ValueError,TypeError):pass
+        if not self.closed and key not in self.failed and (not self.active or self.active[0]!=key):
+            self.queue[key]=(key,str(path),cache)
+            if not self.active and len(self.queue)==1:QTimer.singleShot(0,self,self.next)
+        return self.placeholder
+
+    def next(self):
+        if self.closed or self.active or not self.queue:return
+        self.active=self.queue.pop(next(iter(self.queue)))
+        try:exe=ffmpeg()
+        except (OSError,RuntimeError):
+            self.finish(1)
+            return
+        self.timer.start(20000)
+        # At most 16 MiB of mono samples per clip. Never play or upload audio.
+        self.decoder.start(exe,['-nostdin','-v','error','-protocol_whitelist','file,pipe',
+            '-i',str(Path(self.active[1]).resolve()),'-map','0:a:0','-ac','1','-ar','4000',
+            '-fs','16777216','-f','u8','pipe:1'])
+
+    def error(self,reason):
+        if reason==QProcess.FailedToStart:self.finish(1)
+
+    def finish(self,code,*_):
+        if not self.active:return
+        self.timer.stop()
+        key,path,cache=self.active
+        self.active=None
+        data=bytes(self.decoder.readAllStandardOutput())
+        self.decoder.readAllStandardError()
+        n=len(data)
+        try:
+            if code or not 4<=n<16777216 or key!=self.thumbs.key(path):raise ValueError()
+            values=data.translate(bytes(abs(i-128) for i in range(256)))
+            peaks=[max(values[i*n//39:(i+1)*n//39],default=0) for i in range(39)]
+            scale=max(1,max(peaks))
+            cache.write_text(json.dumps([[round((v/scale)**.65,4) for v in peaks],round(n/4)]))
+        except (OSError,ValueError):self.failed.add(key)
+        self.ready.emit(path)
+        QTimer.singleShot(0,self,self.next)
+
+    def close(self):
+        self.closed=True
+        self.queue.clear()
+        self.timer.stop()
+        self.active=None
+        if self.decoder.state()!=QProcess.NotRunning:
+            self.decoder.kill()
+            self.decoder.waitForFinished(1000)
