@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.9.2",
-  "notes": "Cameos are here. Save profiles with photos, voice and video in Media Library, then type @ in Create or Story Studio. Review attachments before submitting. Existing preview profiles carry over.",
+  "version": "0.9.3",
+  "notes": "Studio popups now have a lighter blue-gray palette and lavender border so you can see their edges against the main workspace.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "4413776c0659d0d1cb3edd251b6f4b48d197173c4aeeb92ff7834076af9cbe6b",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "b3480830162c419ffb6fe7077894c4a29c7511e7817eeeca19b2469f4d7c6c52",
-    "studio_caption.py": "639df41378a7eac56ea3f505d9069e93e1805a62ca63738027acebc7879e2a16",
-    "studio_updates.py": "e379af25ce1eb7da6194013b28baa47494447854cadd96f0c0be26e4a7eca395",
+    "studio.py": "2df27ace3204cea910094d1c60710c9ab3deb2670eab6edad7680809f92b85fe",
+    "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
+    "studio_updates.py": "9601cbd7269d27c8d779a0d4c7b5a30d06226d101326958113c7e0aed94beeae",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "b43986ba0bfaefbf4f5aa143ac57763fe2345106e62e5afb49fcde05e9e5d09d",
+    "workbench.py": "b69d290a5cd4881cf1e2763d090540b6596197dd34a42e8d3cd6d4f47c324d67",
     "workspace.py": "5ffb4c93644f42183ea0a71d164afeb1fd264cd2b220fc5f3a337899ed5b5d37"
   }
 }

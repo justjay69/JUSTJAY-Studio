@@ -273,7 +273,7 @@ class ReferenceEditor(QPlainTextEdit):
         self.picker.setCursor(Qt.ArrowCursor)
         self.picker.viewport().setCursor(Qt.ArrowCursor)
         self.viewport().setCursor(Qt.IBeamCursor)
-        self.picker.setStyleSheet('QListWidget { background: #292938; color: white; border: 1px solid #b8a4ff; } QListWidget::item { padding: 5px; } QListWidget::item:selected { background: #655099; color: white; }')
+        self.picker.setStyleSheet('QListWidget { background: #292f46; color: white; border: 1px solid #b5a5fa; } QListWidget::item { padding: 5px; } QListWidget::item:selected { background: #655099; color: white; }')
         self.picker.hide()
         self.picker.itemClicked.connect(lambda item:self.insert_reference(item.data(Qt.UserRole)))
         self.cursorPositionChanged.connect(self.hide_if_outside)
@@ -364,7 +364,7 @@ class FullscreenPlayer(QDialog):
         self.owner=owner;self.player=owner.player;self.cleaned=False
         owner.fullscreen_dialog=self
         self.is_image=owner.stack.currentWidget() is owner.picture
-        self.setStyleSheet('QDialog {background:black;} QLabel {color:white;}')
+        self.setStyleSheet('QDialog {background:black;border:none;} QLabel {color:white;}')
         self.setMouseTracking(True)
         layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(0)
         if self.is_image:
@@ -430,7 +430,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.2 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.3 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')

@@ -47,6 +47,22 @@ class Screen(QLabel):
         p.drawText(QRectF(0,h*.29+34,w,23),Qt.AlignCenter,'Open a creation or generate a new one')
         p.end()
 
+DIALOG_THEME="""
+QDialog {background:#272d43; color:#f4f5ff; border:2px solid #ad9fe8;}
+QDialog QLabel, QDialog QCheckBox, QDialog QRadioButton, QDialog QDialogButtonBox {background:transparent;}
+QDialog QGroupBox {background:#1c2236; border:1px solid #545d7b; border-radius:9px; margin-top:10px; padding:8px;}
+QDialog QGroupBox::title {subcontrol-origin:margin; left:9px; color:#e1dbff; padding:0 4px;}
+QDialog QPushButton {background:#363d59; border:1px solid #596580; color:#f5f6ff;}
+QDialog QPushButton:hover {background:#49446b; border-color:#b9a7ff;}
+QDialog QPushButton:focus {border-color:#c3adff;}
+QDialog QPushButton:disabled {background:#242b40; color:#97a1bd; border-color:#434c66;}
+QDialog QLineEdit, QDialog QComboBox, QDialog QSpinBox, QDialog QDoubleSpinBox,
+QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QListWidget, QDialog QTreeWidget, QDialog QTableWidget {
+background:#151b2d; border-color:#59627f; selection-background-color:#59438d;}
+QDialog QLineEdit:focus, QDialog QPlainTextEdit:focus, QDialog QComboBox:focus {border-color:#b5a5fa;}
+QComboBox QAbstractItemView {background:#292f46; color:#f4f5ff; border:1px solid #b5a5fa; selection-background-color:#62499b;}
+"""
+
 THEME="""
 QWidget#desk {background:#0a0c14;}
 QWidget#compose,QWidget#monitor,QFrame#dock,QFrame#mast {
@@ -68,14 +84,14 @@ QFrame#dock QPushButton#generate:disabled {background:#392f58;color:#b7a6db;}
 QWidget#compose QComboBox,QWidget#compose QLineEdit,QWidget#compose QSpinBox,QWidget#monitor QPlainTextEdit,QFrame#mast QComboBox,QFrame#dock QLineEdit,QFrame#dock QComboBox,QFrame#dock QSpinBox {background:#101320;border:1px solid #393d55;padding:7px 9px;}
 QWidget#compose QLabel#sectionHeading,QWidget#monitor QLabel#sectionHeading {font-size:17px;color:#f6f3ff;font-weight:700;padding:4px 0;}
 QWidget#monitor QLabel#stage {background:#080911;border-radius:9px;}
-QMenu {background:#1a1d2c;border:1px solid #44435d;padding:6px;}
+QMenu {background:#292f46;border:1px solid #b5a5fa;padding:6px;}
 QMenu::item {padding:9px 28px 9px 15px;border-radius:5px;}
-QMenu::item:selected {background:#51388d;}
+QMenu::item:selected {background:#62499b;}
 QSplitter::handle {background:#0a0c14;}
 QSplitter::handle:hover {background:#584879;}
 """
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.2 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.3 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -183,7 +199,7 @@ def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle):
     o.qbtn.setMinimumHeight(42)
     o.gen.setText('Generate')
     o.qbtn.setAutoDefault(False)
-    QApplication.instance().setStyleSheet(QApplication.instance().styleSheet()+THEME)
+    QApplication.instance().setStyleSheet(QApplication.instance().styleSheet()+THEME+DIALOG_THEME)
 
 
 # Story Studio workspace
@@ -265,9 +281,8 @@ class Story(QDialog):
         self.setWindowTitle('JUSTJAY Studio   /   Story Studio')
         self.setWindowFlags(self.windowFlags()|Qt.WindowMaximizeButtonHint)
         self.resize(1220,775)
-        self.setStyleSheet("""
-        QDialog {background:#10111d;color:#eeedff}
-        QGroupBox {background:#191b2b;border:1px solid #33374d;border-radius:14px;margin:0;padding:8px}
+        self.setStyleSheet(DIALOG_THEME+"""
+        QDialog QGroupBox {background:#191b2b;border:1px solid #33374d;border-radius:14px;margin:0;padding:8px}
         QLabel {background:transparent;color:#d6d9ef}
         QPushButton {background:#25283d;color:#f2f0ff;border:1px solid #424762;border-radius:8px;padding:8px 12px}
         QPushButton:hover {background:#393057;border-color:#aa89fd}

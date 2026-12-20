@@ -38,7 +38,7 @@ def studio_icon():
         icon.addPixmap(pix)
     return icon
 
-def apply_caption(hwnd,set_attr):
+def apply_caption(hwnd,set_attr,popup=False):
     def write(key,value):
         data=ctypes.c_uint32(value)
         return set_attr(hwnd,key,ctypes.byref(data),ctypes.sizeof(data))
@@ -46,9 +46,9 @@ def apply_caption(hwnd,set_attr):
     if write(20,1)!=0:
         write(19,1)
     # COLORREF uses 0x00BBGGRR. Unsupported attributes are ignored by DWM.
-    write(35,0x271917)
+    write(35,0x433224 if popup else 0x271917)
     write(36,0xFFF3F6)
-    write(34,0x493430)
+    write(34,0xE89FAD if popup else 0x493430)
 
 def high_contrast():
     class Contrast(ctypes.Structure):
@@ -74,7 +74,7 @@ class Captions(QObject):
                 # Do not recreate native windows on destruction.
                 if obj.testAttribute(Qt.WA_WState_Created) and obj.windowHandle() is not None:
                     hwnd=int(obj.effectiveWinId() or 0)
-                    if hwnd:self.writer(hwnd)
+                    if hwnd:self.writer(hwnd,obj.windowType() in (Qt.Dialog,Qt.Tool,Qt.Sheet))
             except (OSError,RuntimeError,AttributeError,TypeError,ValueError,ctypes.ArgumentError):
                 pass
             finally:
@@ -91,7 +91,7 @@ def install():
         setter=ctypes.WinDLL('dwmapi').DwmSetWindowAttribute
         setter.argtypes=[ctypes.c_void_p,ctypes.c_uint32,ctypes.c_void_p,ctypes.c_uint32]
         setter.restype=ctypes.c_long
-        app._studio_captions=Captions(app,lambda hwnd:apply_caption(hwnd,setter))
+        app._studio_captions=Captions(app,lambda hwnd,popup:apply_caption(hwnd,setter,popup))
         app.installEventFilter(app._studio_captions)
     except (OSError,AttributeError,ctypes.ArgumentError):
         pass
