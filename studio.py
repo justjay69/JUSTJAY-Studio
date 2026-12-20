@@ -399,7 +399,7 @@ class FullscreenPlayer(QDialog):
         self.controls.setStyleSheet('background:#191922;')
         if not self.is_image:
             play=QPushButton('Play / pause');play.clicked.connect(owner.play);row.addWidget(play)
-            self.slider=QSlider(Qt.Horizontal);self.slider.setRange(0,self.player.duration());self.slider.setValue(self.player.position());self.slider.sliderMoved.connect(self.player.setPosition);row.addWidget(self.slider,1)
+            self.slider=workbench.PlaybackSlider(self.player);row.addWidget(self.slider,1)
             self.clock=QLabel();row.addWidget(self.clock)
             self.loop=QCheckBox('Loop');self.loop.setChecked(owner.loop.isChecked());self.loop.toggled.connect(owner.loop.setChecked);row.addWidget(self.loop)
             row.addWidget(QLabel('Vol'));vol=QSlider(Qt.Horizontal);vol.setRange(0,100);vol.setValue(owner.volume.value());vol.setMaximumWidth(120);vol.valueChanged.connect(owner.volume.setValue);row.addWidget(vol)
@@ -448,7 +448,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.11 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.12 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -570,8 +570,8 @@ class Window(QMainWindow, KinoviUI):
         self.player.mediaStatusChanged.connect(self.preview_media_status)
         self.player.playbackStateChanged.connect(self.preview_playback_state)
         self.player.errorOccurred.connect(self.preview_playback_error)
-        controls=QHBoxLayout();r.addLayout(controls);self.seek=QSlider(Qt.Horizontal);self.seek.setRange(0,0);controls.addWidget(self.seek,1);self.clock=QLabel('0:00 / 0:00');controls.addWidget(self.clock)
-        self.seek.sliderMoved.connect(self.player.setPosition);self.player.durationChanged.connect(lambda d:self.seek.setRange(0,d));self.player.positionChanged.connect(self.media_position)
+        controls=QHBoxLayout();r.addLayout(controls);self.seek=workbench.PlaybackSlider(self.player);controls.addWidget(self.seek,1);self.clock=QLabel('0:00 / 0:00');controls.addWidget(self.clock)
+        self.player.durationChanged.connect(lambda d:self.seek.setRange(0,d));self.player.positionChanged.connect(self.media_position)
         self.loop=QCheckBox('Loop');controls.addWidget(self.loop);self.loop.toggled.connect(lambda on:self.player.setLoops(-1 if on else 1))
         volume=QSlider(Qt.Horizontal);self.volume=volume;volume.setRange(0,100);volume.setValue(70);volume.setMaximumWidth(90);self.audio.setVolume(.7);volume.valueChanged.connect(lambda v:self.audio.setVolume(v/100));controls.addWidget(QLabel('Vol'));controls.addWidget(volume)
         row=QGridLayout();r.addLayout(row)

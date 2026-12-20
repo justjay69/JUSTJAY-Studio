@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.11 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.12 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -237,6 +237,59 @@ from PySide6.QtGui import QImage,QPixmap,QIcon
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
 from PySide6.QtMultimedia import QVideoSink
 from PySide6.QtGui import QPainter,QColor
+
+class PlaybackSlider(QSlider):
+    """Click the track to play from there. Keep Qt's normal handle drag."""
+    def __init__(self,player):
+        super().__init__(Qt.Horizontal)
+        self.player=player
+        self.track_press=False
+        self.setRange(0,player.duration())
+        self.setValue(player.position())
+        self.sliderMoved.connect(player.setPosition)
+        self.setToolTip('Click to play from here or drag the playhead to seek.')
+
+    def follow(self,position):
+        if not self.isSliderDown():self.setValue(position)
+
+    def mousePressEvent(self,event):
+        if event.button()!=Qt.LeftButton:
+            return super().mousePressEvent(event)
+        if self.maximum()<=0 or not self.player.isSeekable():
+            event.ignore()
+            return
+        opt=QStyleOptionSlider()
+        self.initStyleOption(opt)
+        handle=self.style().subControlRect(QStyle.CC_Slider,opt,QStyle.SC_SliderHandle,self)
+        if handle.contains(event.position().toPoint()):
+            return super().mousePressEvent(event)
+        groove=self.style().subControlRect(QStyle.CC_Slider,opt,QStyle.SC_SliderGroove,self)
+        self.origin=groove.left()+handle.width()//2
+        self.span=max(1,groove.width()-handle.width())
+        self.reverse=opt.upsideDown
+        self.track_press=True
+        self.setSliderDown(True)
+        self.seek_at(event)
+
+    def seek_at(self,event):
+        offset=round(event.position().x())-self.origin
+        target=QStyle.sliderValueFromPosition(self.minimum(),self.maximum(),offset,self.span,self.reverse)
+        self.setSliderPosition(target)
+        event.accept()
+
+    def mouseMoveEvent(self,event):
+        if self.track_press:self.seek_at(event)
+        else:super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self,event):
+        if not self.track_press or event.button()!=Qt.LeftButton:
+            return super().mouseReleaseEvent(event)
+        self.track_press=False
+        self.seek_at(event)
+        self.setSliderDown(False)
+        if self.maximum()>0 and self.player.isSeekable():
+            self.player.play()
+
 
 class Monitor(QWidget):
     def __init__(self):
@@ -362,11 +415,10 @@ class Story(QDialog):
         center.addWidget(self.stack,1)
         self.player=QMediaPlayer(self);self.sound=QAudioOutput(self)
         self.player.setAudioOutput(self.sound);self.player.setVideoSink(self.video.sink)
-        self.slider=QSlider(Qt.Horizontal)
+        self.slider=PlaybackSlider(self.player)
         center.addWidget(self.slider)
-        self.slider.sliderMoved.connect(self.player.setPosition)
         self.player.durationChanged.connect(lambda n:self.slider.setRange(0,n))
-        self.player.positionChanged.connect(self.slider.setValue)
+        self.player.positionChanged.connect(self.slider.follow)
         self.player.errorOccurred.connect(lambda *_:self.status.setText('Playback failed. Check the source file.'))
         buttons=row(center)
         self.toggle=button(buttons,'Play / pause',self.play)
