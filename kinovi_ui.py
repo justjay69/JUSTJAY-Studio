@@ -188,7 +188,7 @@ class KinoviUI:
             except Exception:
                 if manifest.exists():move_job(manifest,record,out,'Interrupted')
                 raise
-        self.task(work,self.finished,kind='generation')
+        self.task(work,self.take_callback(project),kind='generation')
 
     def kinovi_finish(self,a,record,manifest,status):
         tid=record.get('response',{}).get('taskId')

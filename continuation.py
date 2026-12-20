@@ -361,3 +361,51 @@ def render(clips,edits,folder,preview=False,join=None):
         publish_new(tmp,target)
         return target
     finally:tmp.unlink(missing_ok=True)
+
+@dataclass(frozen=True)
+class Take:
+    source: Path
+    path: Path
+    signatures: tuple
+    edit: tuple
+    similarity: float
+    motion: float
+    light: float
+
+    def current(self):
+        try:return self.signatures == (stamp(self.source),stamp(self.path))
+        except OSError:return False
+
+    def rank(self):
+        # Prefer sustained matches, then favor shorter cuts at similar quality.
+        quality=.7*self.similarity+.2*self.motion+.1*self.light
+        return (mode(self.edit)=='Seamless',quality-loss(self.edit)/FPS,-loss(self.edit))
+
+def check_take(source,path):
+    a,b,edit=analyze(source,path)
+    # Compare aligned frames just before the cut, or the two edges for a fade.
+    i=len(a.frames)-1-edit[0]
+    j=max(0,edit[1]-1)
+    start=max(-4,-i,-j)
+    end=min(3,len(a.frames)-i,len(b.frames)-j)
+    if end-start<2:
+        n=min(max(2,overlap(edit)),len(a.frames),len(b.frames))
+        pairs=[(x.convert('L'),y.convert('L')) for x,y in zip(a.frames[-n:],b.frames[:n])]
+    else:
+        pairs=[(a.frames[i+k].convert('L'),b.frames[j+k].convert('L')) for k in range(start,end)]
+    def mean(img):return ImageStat.Stat(img).mean[0]
+    def pct(errors):return 0. if not errors else max(0.,100*(1-sum(errors)/(255*len(errors))))
+    similarity=pct([mean(ImageChops.difference(x,y)) for x,y in pairs])
+    light=pct([abs(mean(x)-mean(y)) for x,y in pairs])
+    # Signed changes distinguish reversed movement from a similar pose.
+    # Normalize by actual movement. A static shot versus a moving one
+    # should score low even when only a small part of the scene moves.
+    error=energy=0.
+    for (u,v),(x,y) in zip(pairs,pairs[1:]):
+        for a1,a0,b1,b0 in ((x,u,y,v),(u,x,v,y)):
+            dx=ImageChops.subtract(a1,a0)
+            dy=ImageChops.subtract(b1,b0)
+            error+=mean(ImageChops.difference(dx,dy))
+            energy+=mean(dx)+mean(dy)
+    motion=100*max(0.,1-error/energy) if energy else 100.
+    return Take(a.path,b.path,(a.stamp,b.stamp),edit,similarity,motion,light)

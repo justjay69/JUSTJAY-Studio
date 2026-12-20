@@ -416,7 +416,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.0 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.1 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -481,6 +481,10 @@ class Window(QMainWindow, KinoviUI):
         from workbench import open_story
         send=QPushButton('Send to Story')
         send.clicked.connect(lambda:open_story(self,True))
+        self.takes_button=QPushButton('Takes')
+        self.end_takes()
+        self.takes_button.clicked.connect(lambda:workbench.review_takes(self))
+        nav.addWidget(self.takes_button)
         nav.addWidget(send)
         self.previous_media=QPushButton('‹  Previous')
         self.next_media=QPushButton('Next  ›')
@@ -715,7 +719,7 @@ class Window(QMainWindow, KinoviUI):
             except Exception:
                 if manifest.exists():move_job(manifest,record,out,'Interrupted')
                 raise
-        self.task(work,self.finished,kind='generation')
+        self.task(work,self.take_callback(project),kind='generation')
     def finish_vivix(self,a,record,manifest,status):
         result=record['response'];id=result['job_id'];previous=None
         while result.get('status') in ('queued','processing'):
@@ -1197,6 +1201,7 @@ class Window(QMainWindow, KinoviUI):
                     except Exception as exc:self.note('Archive warning: '+str(exc))
                 archived.append((k,r,p))
             refs=archived
+            self.end_takes()
             self.creation_name.setText(d.get('creation_name',raw.get('creation_name','')));self.refs=refs;self.render_refs();self.prompt.setPlainText(d['prompt']);self.invalidate()
             mid=d.get('model');self.pending_restore=None
             provider='kinovi' if d.get('provider')=='kinovi' else 'vivix' if d.get('provider')=='vivix' or mid in VIVIX_MODELS else 'mart'
@@ -1652,6 +1657,7 @@ class Window(QMainWindow, KinoviUI):
         while len(self.reference_preview_cache)>128:self.reference_preview_cache.pop(next(iter(self.reference_preview_cache)))
         if not self.reference_preview_pending:self.reference_preview_timer.stop()
     def render_refs(self):
+        if getattr(self,"take_reference",None) and self.take_reference not in self.refs:self.end_takes()
         self.list.clear();counts={};entries=[]
         for k,role,p in self.refs:
             counts[k]=counts.get(k,0)+1;tag=f'@{k}{counts[k]}';self.list.addItem(f'{tag}  |  {role}  |  {next((a["name"] for a in self.library.items if self.library.path(a)==p),p.name)}');
@@ -1716,7 +1722,9 @@ class Window(QMainWindow, KinoviUI):
             if self.refs[i][2].is_file():self.show_media(self.refs[i][2],sequence=[ref[2] for ref in self.refs])
             else:self.note("Missing reference: use Relink.")
     def continue_video(self,checked=False,story_action=None):
-        source=getattr(self,'last',None)
+        story_clip=self.story_page.clips[-1] if story_action is not None else None
+        source=story_clip.path if story_clip else getattr(self,'last',None)
+        if story_clip and not source.is_file():return QMessageBox.warning(self,'Story Studio','Restore the missing last scene first.')
         if not source or not Path(source).is_file() or media_kind(Path(source))!='Video':
             f,_=QFileDialog.getOpenFileName(self,'Select previous video','','Videos (*.mp4 *.mov *.webm)')
             if not f:return
@@ -1798,7 +1806,12 @@ class Window(QMainWindow, KinoviUI):
                 self.note('Continuation extracted to '+str(path)+'; workspace changed, add it manually.');return
             kind='Image' if mode=='frame' else 'Video';role='First frame' if mode=='frame' else 'Reference'
             item=self.library.add(path,kind);p=self.library.path(item)
-            self.stitch_source=Path(source).resolve()
+            self.end_takes()
+            if story_clip is not None and self.story_page.clips and self.story_page.clips[-1] is story_clip:
+                self.take_clip=story_clip
+                self.take_reference=(kind,role,p)
+                self.takes_button.setText('Story takes')
+                self.takes_button.show()
             self.refs=selected_cast+[(kind,role,p)]
             self.render_refs()
             if insert:
@@ -2157,7 +2170,7 @@ class Window(QMainWindow, KinoviUI):
                 if 'max_cost_too_low' in str(e):s(f'Pricing conflict: submitted max_cost=${body["max_cost"]}; validated maximum=${q.get("max_cost_usd")}. No automatic retry. See manifest: {manifest.name}')
                 raise
             record['response']=result;write_json(manifest,record);return self.finish_job(a,result,record,manifest,s)
-        self.task(work,self.finished,kind="generation")
+        self.task(work,self.take_callback(project),kind="generation")
     def finish_job(self,a,result,record,manifest,s):
         poll=result.get('poll_url') or (record['endpoint']+'/'+result['id'] if result.get('id') and 'video' in record['endpoint'] else None)
         previous=None
@@ -2196,6 +2209,50 @@ class Window(QMainWindow, KinoviUI):
             if target!=manifest:manifest.unlink(missing_ok=True)
         else:write_json(manifest,record)
         return files,result,any(record.get('request',{}).get(k) is True for k in ('audio','generate_audio','enable_audio','sound'))
+    def end_takes(self):
+        self.take_clip=None
+        self.take_reference=None
+        self.take_list=[]
+        self.takes_button.hide()
+
+    def story_ready(self):
+        clip=self.take_clip
+        if clip is None or not self.story_page.clips or self.story_page.clips[-1] is not clip:return False
+        try:return workbench.st.stamp(clip.path)==clip.stamp
+        except OSError:return False
+
+    def take_callback(self,project):
+        # Bind the source at submission. A resumed or unrelated job must never
+        # inherit a continuation just because its output is being played.
+        anchor=getattr(self,'take_reference',None)
+        if not anchor or anchor not in self.refs:return self.finished
+        if not self.story_ready():return self.finished
+        source=self.take_clip.path
+        group=self.take_list
+        def complete(result):
+            self.finished(result)
+            paths=[Path(f) for f in result[0] if Path(f).suffix.lower() in ('.mp4','.mov','.webm')]
+            if not paths or self.take_list is not group or not self.story_ready():return
+            def analyze(status):
+                status('Checking continuation against '+source.name)
+                items=[]
+                for path in paths:
+                    try:items.append((workbench.st.check_take(source,path),project))
+                    except Exception as e:status('Could not check '+path.name+' — '+str(e))
+                return items
+            def ready(items):
+                if self.take_list is not group or not self.story_ready():return
+                if not items:
+                    self.statusBar().showMessage('Continuity check unavailable. See Technical log.',10000)
+                    return
+                group.extend(items)
+                self.takes_button.setText(f'Takes ({len(group)})')
+                self.takes_button.show()
+                if not self.active_job and not QApplication.activeModalWidget() and getattr(self,'last',None) in paths:
+                    workbench.review_takes(self)
+            self.task(analyze,ready)
+        return complete
+
     def finished(self,x):
         self.update_price();files,result,expected=x;self.note('Completed • Kinovi credits '+str(result.get('creditsUsed','unknown'))) if result.get('provider')=='kinovi' else self.note(('Completed • '+vivix_cost_label(result['pricing_estimate']) if result.get('pricing_estimate') else 'Completed • Vivix provider billing') if result.get('provider')=='vivix' else 'Completed • cost '+str(result.get('usage',{}).get('cost_usd','pending/unknown')))
         if files:

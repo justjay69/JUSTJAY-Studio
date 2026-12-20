@@ -75,7 +75,7 @@ QSplitter::handle {background:#0a0c14;}
 QSplitter::handle:hover {background:#584879;}
 """
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.0 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.1 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -390,6 +390,7 @@ class Story(QDialog):
             self.video.update()
             self.status.setText('Opening scene' if not i else f'Join {i} → {i+1}   •   {st.loss(self.edits[i-1])/24:.2f} s shorter')
     def draw(self,index=0):
+        if getattr(self.w,"take_clip",None) and not self.w.story_ready():self.w.end_takes()
         self.player.stop();self.player.setSource(QUrl())
         if self.cache:
             try:self.cache.unlink(missing_ok=True)
@@ -549,22 +550,7 @@ class Story(QDialog):
         def loop():
             path=self.run('Rendering the transition…',lambda:st.render(self.clips,edits,self.root/'Previews',True,i-1))
             if not path:return
-            box=QDialog(dialog);box.setWindowTitle(f'Transition loop   /   {st.mode(edits[i-1])}')
-            box.resize(720,480)
-            col=QVBoxLayout(box)
-            screen=Monitor();screen.setMinimumSize(320,200);col.addWidget(screen,1)
-            player=QMediaPlayer(box);audio=QAudioOutput(box)
-            player.setAudioOutput(audio);player.setVideoSink(screen.sink)
-            player.setLoops(QMediaPlayer.Infinite)
-            player.setSource(QUrl.fromLocalFile(str(path)))
-            bottom=row(col)
-            button(bottom,'Play / pause',lambda:player.pause() if player.playbackState()==QMediaPlayer.PlayingState else player.play())
-            bottom.addStretch()
-            button(bottom,'Back to join',box.accept,True)
-            player.errorOccurred.connect(lambda *_:box.setWindowTitle('Preview playback failed'))
-            player.play();box.exec();player.stop();player.setSource(QUrl());box.deleteLater()
-            try:path.unlink(missing_ok=True)
-            except OSError:pass
+            play_join(dialog,path,st.mode(edits[i-1]))
         for name,item in choices.items():item.clicked.connect(lambda checked=False,title=name:choose(title))
         for n in zooms+[fade]+[entry[-1] for entry in controls]:n.valueChanged.connect(update)
         note.setText('Review the current join or choose another transition. Preview loops until you close it.')
@@ -642,3 +628,117 @@ class Story(QDialog):
             self.w.continue_video(story_action=text)
         else:
             self.w.prompt.setPlainText(text);self.w.invalidate()
+
+
+def play_join(dialog,path,title):
+    box=QDialog(dialog);box.setWindowTitle(f'Transition loop   /   {title}')
+    box.resize(720,480)
+    col=QVBoxLayout(box)
+    screen=Monitor();screen.setMinimumSize(320,200);col.addWidget(screen,1)
+    player=QMediaPlayer(box);audio=QAudioOutput(box)
+    player.setAudioOutput(audio);player.setVideoSink(screen.sink)
+    player.setLoops(QMediaPlayer.Infinite)
+    player.setSource(QUrl.fromLocalFile(str(path)))
+    bottom=row(col)
+    button(bottom,'Play / pause',lambda:player.pause() if player.playbackState()==QMediaPlayer.PlayingState else player.play())
+    bottom.addStretch()
+    button(bottom,'Back to review',box.accept,True)
+    player.errorOccurred.connect(lambda *_:box.setWindowTitle('Preview playback failed'))
+    player.play();box.exec();player.stop();player.setSource(QUrl());box.deleteLater()
+    try:path.unlink(missing_ok=True)
+    except OSError:pass
+
+
+def review_takes(w):
+    if not w.story_ready():
+        w.end_takes()
+        return QMessageBox.information(w,'Story Studio','Prepare the last scene again. The source has changed.')
+    w.player.pause()
+    page=w.story_page
+    group=w.take_list
+    box=QDialog(w)
+    box.setWindowTitle('Story Studio   /   Take Manager')
+    box.setStyleSheet(page.styleSheet())
+    box.resize(850,390)
+    col=QVBoxLayout(box)
+    label(col,f'Continue scene {len(page.clips)}   ·   {w.take_clip.path.name}','font-size:17px;font-weight:bold')
+    label(col,'Scores estimate visual continuity near the cut. Preview the join to check dialogue and timing.')
+    table=QTableWidget(len(group),6)
+    col.addWidget(table,1)
+    table.setHorizontalHeaderLabels(['Take','Visual','Motion','Light','Time lost','Join'])
+    table.setSelectionBehavior(QAbstractItemView.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SingleSelection)
+    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+    table.verticalHeader().hide()
+    table.verticalHeader().setDefaultSectionSize(42)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+    table.horizontalHeader().setSectionResizeMode(0,QHeaderView.Stretch)
+    ranked=sorted(enumerate(group,1),key=lambda entry:entry[1][0].rank(),reverse=True)
+    best=next((i for i,(_, (t,_)) in enumerate(ranked) if t.current()),None)
+    for i,(number,(take,_)) in enumerate(ranked):
+        name=f'{number:02}   {take.path.name}'
+        if i==best:name='★  '+name
+        values=[name,f'{take.similarity:.1f}%',f'{take.motion:.1f}%',f'{take.light:.1f}%',
+                f'{st.loss(take.edit)/st.FPS:.2f} s',st.mode(take.edit) if take.current() else 'Unavailable']
+        for j,value in enumerate(values):
+            item=QTableWidgetItem(value)
+            item.setToolTip(str(take.path))
+            if i==best:item.setForeground(QColor('#8ce6d3'))
+            table.setItem(i,j,item)
+    label(col,'★  Suggested take   ·   Other videos stay in your library.' if group else
+          'Ready for your next scene. Generate in Create to compare takes here.')
+    bar=row(col)
+    def stop():
+        if group is w.take_list:w.end_takes()
+        box.reject()
+    def apply(preview):
+        if table.currentRow()<0:return
+        take=ranked[table.currentRow()][1][0]
+        if group is not w.take_list or not w.story_ready() or not take.current():
+            return QMessageBox.warning(box,'Story Studio','The source or take changed. Prepare the scene again.')
+        def prepare():
+            clip=st.inspect(take.path,False)
+            if clip.stamp!=take.signatures[1]:raise ValueError('Take changed. Check the file again.')
+            clip.frames=[clip.frames[min(8,len(clip.frames)-1)]]
+            clips=page.clips+[clip]
+            edits=page.edits+[take.edit]
+            st.spans(clips,edits)
+            if preview:return st.render(clips,edits,page.root/'Previews',True,len(edits)-1)
+            return clips,edits
+        result=Story.run(box,'Preparing join…',prepare)
+        if result is None:return
+        if preview:return play_join(box,result,st.mode(take.edit))
+        page.clips,page.edits=result
+        page.draw(len(page.clips)-1)
+        box.accept()
+    def retry():
+        if not w.story_ready() or group is not w.take_list or w.active_job:return
+        project=ranked[table.currentRow()][1][1]
+        now=w.project_data()
+        if any(now[k]!=project[k] for k in ('provider','model','prompt','references')):
+            return QMessageBox.information(box,'Create changed','Your prompt, model or references changed. Review them in Create before generating.')
+        seed=w.fields.get('seed')
+        if isinstance(seed,QLineEdit) and w.provider=='vivix':
+            seed.clear()
+        elif isinstance(seed,QSpinBox) and seed.minimum()<seed.maximum():
+            value=random.randint(seed.minimum(),seed.maximum()-1)
+            seed.setValue(value+(value>=seed.value()))
+        w.invalidate()
+        box.reject()
+        w.statusBar().showMessage('Review the next take in Create. No generation submitted.',10000)
+    button(bar,'End comparison',stop)
+    bar.addStretch()
+    retry_button=button(bar,'Prepare another take',retry)
+    view=button(bar,'Preview join',lambda:apply(True))
+    add=button(bar,'Add to Story',lambda:apply(False),True)
+    def selection():
+        i=table.currentRow()
+        valid=i>=0 and ranked[i][1][0].current()
+        for b in (view,add,retry_button):b.setEnabled(valid and not w.active_job)
+    table.currentCellChanged.connect(lambda *_:selection())
+    if best is not None:table.selectRow(best)
+    selection()
+    button(col,'Back to Create',box.reject)
+    accepted=box.exec()
+    box.deleteLater()
+    if accepted:page.exec()
