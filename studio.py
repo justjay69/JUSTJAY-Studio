@@ -10,7 +10,7 @@ from creative_defaults import preferred_default, kind as creative_kind
 from kinovi_options import valid_value, duration_spec, duration_metadata
 from duration_settings import DEFAULT_DURATION, is_duration, seconds, match_duration, parse_duration, initial_duration
 from kinovi import SERVICE as KINOVI_SERVICE
-from continuation import extract, probe, probe_details, match_aspect, source_project, cast_options, cast_header
+from continuation import DEFAULT_TAIL_SECONDS, extract, probe, probe_details, match_aspect, source_project, cast_options, cast_header
 from vivix import reference_stats, attach_references
 from vivix_pricing import DEFAULT as VIVIX_PRICING, estimate as vivix_estimate, label as vivix_cost_label
 import json, time, uuid, mimetypes, base64, math, re
@@ -448,7 +448,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.8 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.9 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -1846,7 +1846,14 @@ class Window(QMainWindow, KinoviUI):
         d=QDialog(self);d.setWindowTitle('Continue Video');layout=QVBoxLayout(d)
         layout.addWidget(QLabel(f'{Path(source).name} · {duration:.2f}s'+(f' · {ratio}' if ratio else '')))
         method=QComboBox();method.addItem('Economy — final frame','frame');method.addItem('Premium — video tail','video');method.setCurrentIndex(1);layout.addWidget(method)
-        tail=QSpinBox();tail.setRange(1,max(1,min(15,int(duration))));tail.setValue(3);tail.setSuffix(' seconds from end');layout.addWidget(tail)
+        tail=QSpinBox()
+        tail.setRange(1,max(1,min(15,int(duration))))
+        tail.setValue(DEFAULT_TAIL_SECONDS)
+        def update_tail_label(seconds):
+            tail.setSuffix(' second from end' if seconds==1 else ' seconds from end')
+        update_tail_label(tail.value())
+        tail.valueChanged.connect(update_tail_label)
+        layout.addWidget(tail)
         project=source_project(source,self.library,self.output())
         choices,missing,notes=cast_options(project,self.library,self.refs,self.prompt.toPlainText())
         prior=project.get('cameos',{}) if project else self.cameos.state()

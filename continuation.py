@@ -61,7 +61,9 @@ def probe(p):
 def probe_details(p):
     p=Path(p);s=p.stat();return _probe(str(p.resolve()),s.st_size,s.st_mtime_ns)
 
-def extract(source,folder,method,seconds=3):
+DEFAULT_TAIL_SECONDS = 1
+
+def extract(source,folder,method,seconds=DEFAULT_TAIL_SECONDS):
     source=Path(source); duration,video,_=probe(source)
     if not video or duration<=0:raise ValueError('Select a valid video')
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
