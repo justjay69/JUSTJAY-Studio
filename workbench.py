@@ -75,7 +75,7 @@ QSplitter::handle {background:#0a0c14;}
 QSplitter::handle:hover {background:#584879;}
 """
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.1 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.2 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -297,11 +297,11 @@ class Story(QDialog):
         headline='font-size:17px;font-weight:700;color:white'
         label(left,'Next scene',headline)
         label(left,'Story notes','color:#bbb0ee;font-weight:600')
-        self.notes=QPlainTextEdit()
+        self.notes=type(w.prompt)();self.notes.set_cameos(w.cameos)
         self.notes.setPlaceholderText('Cast, location, style and continuity rules for every scene…')
         left.addWidget(self.notes,2)
         label(left,'New action','color:#bbb0ee;font-weight:600')
-        self.action=QPlainTextEdit()
+        self.action=type(w.prompt)();self.action.set_cameos(w.cameos)
         self.action.setPlaceholderText('What happens next?')
         left.addWidget(self.action,3)
         helptext=label(left,'Continue from the last scene. Review references, model and cost in Create before generating.','color:#aeb4ce')
@@ -742,3 +742,290 @@ def review_takes(w):
     accepted=box.exec()
     box.deleteLater()
     if accepted:page.exec()
+
+
+# Cameo profiles and prompt resolution
+"""Local Cameo profiles. Only library IDs are stored, never copied media or credentials."""
+import re
+from pathlib import Path
+from PySide6.QtWidgets import *
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtGui import QImageReader,QPixmap,QIcon
+from workspace import write_json,read_json
+
+SLOTS={'primary':('Primary image','Image'),'extra':('Second image','Image'),
+       'voice':('Voice','Audio'),'motion':('Video','Video')}
+PRESETS={'Basic':['primary'],'Enhanced':['primary','voice'],'Full consistency':list(SLOTS)}
+TOKEN=re.compile(r'(?<![\w@])@([A-Za-z][A-Za-z0-9_]*)(?!\w)')
+def valid(name):
+    return bool(re.fullmatch('[A-Za-z][A-Za-z0-9_]{0,31}',name) and not re.fullmatch('(image|audio|video)[0-9]+',name,re.I))
+
+def handles(text,profiles):
+    return list(dict.fromkeys(m[1].lower() for m in TOKEN.finditer(text) if m[1].lower() in profiles))
+
+def icon(path):
+    reader=QImageReader(str(path));reader.setAutoTransform(True)
+    size=reader.size()
+    if size.isValid():reader.setScaledSize(size.scaled(QSize(54,54),Qt.KeepAspectRatio))
+    return QIcon(QPixmap.fromImage(reader.read()))
+
+class Cameos:
+    def __init__(self,w):
+        self.w=w
+        self.path=w.library.root/'cameos.json'
+        self.profiles={}
+        self.auto=set()
+        self.overrides={}
+        self.busy=False
+        self.error=''
+        try:
+            data=read_json(self.path) if self.path.exists() else {}
+            if not isinstance(data,dict):raise ValueError()
+            for k,p in data.items():
+                if not valid(p['name']) or k!=p['name'].lower() or not isinstance(p.get('description'),str):raise ValueError()
+                if not isinstance(p['assets'],dict) or not all(s in SLOTS and isinstance(v,str) for s,v in p['assets'].items()):raise ValueError()
+                if not isinstance(p['enabled'],list) or not all(s in SLOTS for s in p['enabled']):raise ValueError()
+            self.profiles=data
+        except Exception:
+            self.error='Cannot read Library/cameos.json. Restore the file before editing profiles.'
+    def assets(self):
+        return {a['id']:a for a in self.w.library.items if not a.get('trashed') and not a.get('hidden')}
+    def entries(self):
+        available=self.assets()
+        for k,p in sorted(self.profiles.items()):
+            a=available.get(p['assets'].get('primary'))
+            yield '@'+p['name'],'Cameo',self.w.library.path(a) if a else None
+    def active(self):
+        return handles(self.w.prompt.toPlainText(),self.profiles)
+    def slots(self,k):
+        p=self.profiles[k]
+        return [s for s in SLOTS if s in p['assets'] and s in self.overrides.get(k,p['enabled'])]
+    def resolve(self):
+        available=self.assets()
+        rows={};errors=[]
+        for k in self.active():
+            p=self.profiles[k]
+            rows[k]={}
+            for s in self.slots(k):
+                a=available.get(p['assets'][s])
+                kind=SLOTS[s][1]
+                if not a or a['kind']!=kind or not self.w.library.path(a).is_file():
+                    errors.append('@'+p['name']+' — '+SLOTS[s][0]+' unavailable. Check the library or disable it.')
+                else:rows[k][s]=(kind,'Reference',self.w.library.path(a))
+            if not rows[k] and not p['description']:errors.append('@'+p['name']+' has no enabled resources or description.')
+        return rows,errors
+    def sync(self,*args):
+        if self.busy:return
+        self.busy=True
+        try:
+            w=self.w
+            rows,errors=self.resolve()
+            desired=list(dict.fromkeys(r for d in rows.values() for r in d.values()))
+            if not w.prompt.toPlainText().strip():self.overrides.clear()
+            old=list(w.refs)
+            # Keep manual attachments, including explicit numbered tags.
+            counts={};text=w.prompt.toPlainText()
+            kept=[]
+            for kind,role,path in old:
+                r=(kind,role,path)
+                counts[kind]=counts.get(kind,0)+1
+                if r in self.auto and r not in desired:
+                    if not any(int(n)>=counts[kind] for n in re.findall(r'(?i)@'+kind+r'([0-9]{1,6})\b',text)):continue
+                    if not rows:self.auto.discard(r)
+                    w.statusBar().showMessage('Kept a numbered reference to preserve your prompt tags. Review the attachment list.',7000)
+                kept.append(r)
+            self.auto.intersection_update(kept)
+            for r in desired:
+                if r not in kept:kept.append(r);self.auto.add(r)
+            if kept!=old:
+                w.refs=kept
+                w.render_refs()
+                w.invalidate()
+            self.button.setText('Cameos'+(f' ({len(rows)})' if rows else ''))
+            if errors:w.statusBar().showMessage(errors[0],5000)
+        finally:self.busy=False
+    def compile(self):
+        self.sync()
+        w=self.w
+        text=w.prompt.toPlainText()
+        rows,errors=self.resolve()
+        if errors:raise ValueError('\n'.join(errors))
+        if not rows:return text
+        if any(r not in [v for slots in rows.values() for v in slots.values()] for r in self.auto):
+            raise ValueError('An explicit numbered tag still uses a disabled reference. Remove the numbered tag or re-enable the resource.')
+        counts={};tags={}
+        for r in w.refs:
+            kind,role,path=r
+            if role!='Reference':raise ValueError('Cameos use reference mode. Remove keyframes or use a plain prompt.')
+            counts[kind]=counts.get(kind,0)+1
+            tags.setdefault(r,f'@{kind}{counts[kind]}')
+        header=['CHARACTER REFERENCES']
+        for k,slots in rows.items():
+            p=self.profiles[k]
+            parts=[p['name']]
+            for s,r in slots.items():
+                parts.append({'primary':'Visual identity','extra':'Additional likeness','voice':'Voice reference','motion':'Movement and appearance'}[s]+' '+tags[r])
+            if p['description']:parts.append(p['description'])
+            header.append(' · '.join(parts))
+        header.append('Preserve each identity. Follow the scene wardrobe unless clothing is explicitly locked.')
+        if any('voice' in v for v in rows.values()):
+            header.append('Use voice references for fresh dialogue in the indicated voice. Do not replay the recording.')
+        if any('motion' in v for v in rows.values()):
+            header.append('Use character videos for mannerisms only. Do not repeat their action or audio.')
+        return '\n'.join(header)+'\n\n'+TOKEN.sub(lambda m:self.profiles[m[1].lower()]['name'] if m[1].lower() in rows else m[0],text)
+    def changed(self):
+        w=self.w
+        w.prompt.set_references(w.prompt.entries)
+        if hasattr(w,'story_page'):
+            for editor in (w.story_page.notes,w.story_page.action):editor.set_references([])
+        self.sync();w.invalidate()
+    def save(self,key,profile):
+        if self.error:raise ValueError(self.error)
+        data=dict(self.profiles)
+        if profile is None:data.pop(key)
+        else:data[key]=profile
+        write_json(self.path,data)
+        self.profiles=data
+        self.overrides.pop(key,None)
+        self.changed()
+    def state(self):
+        return {'modes':{k:self.slots(k) for k in self.active()},
+                'auto':[i for i,r in enumerate(self.w.refs) if r in self.auto]}
+    def restore(self,data,refs):
+        self.overrides={}
+        self.auto=set()
+        if not isinstance(data,dict):return
+        for k,slots in data.get('modes',{}).items():
+            if k in self.profiles and isinstance(slots,list):self.overrides[k]=[s for s in slots if s in SLOTS]
+        self.auto={r for i,r in enumerate(refs) if i in data.get('auto',[])}
+    def edit(self,parent,key=None,selected=()):
+        if self.error:return QMessageBox.warning(parent,'Cameos',self.error)
+        p=self.profiles.get(key,{})
+        d=QDialog(parent);d.setWindowTitle('Edit Cameo' if key else 'New Cameo');d.resize(590,425)
+        col=QVBoxLayout(d);form=QFormLayout();col.addLayout(form)
+        handle=QLineEdit(p.get('name',''));handle.setReadOnly(bool(key))
+        handle.setPlaceholderText('Letters, numbers and underscores, e.g. Jay')
+        form.addRow('@ Handle',handle)
+        available=self.assets()
+        assigned=dict(p.get('assets',{}))
+        for a in selected:
+            for slot,(_,kind) in SLOTS.items():
+                if a['id'] in available and a['kind']==kind and not assigned.get(slot):
+                    assigned[slot]=a['id'];break
+        fields={}
+        for slot,(title,kind) in SLOTS.items():
+            combo=QComboBox();combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(27);combo.setMaxVisibleItems(12)
+            combo.addItem('None',None)
+            for aid,a in sorted(available.items(),key=lambda pair:pair[1]['name'].lower()):
+                if a['kind']==kind:combo.addItem(a['name']+'   ·   '+aid[:7],aid)
+            if assigned.get(slot):
+                if combo.findData(assigned[slot])<0:combo.addItem('Unavailable — replace or clear',assigned[slot])
+                combo.setCurrentIndex(combo.findData(assigned[slot]))
+            check=QCheckBox('Include');check.setChecked(slot in p.get('enabled',SLOTS))
+            row=QHBoxLayout();row.addWidget(combo,1);row.addWidget(check);form.addRow(title,row)
+            fields[slot]=(combo,check)
+        preset=QComboBox();preset.addItems(['Custom',*PRESETS])
+        def apply(text):
+            if text in PRESETS:
+                for s,(_,c) in fields.items():c.setChecked(s in PRESETS[text])
+        preset.activated.connect(lambda i:apply(preset.itemText(i)))
+        for _,c in fields.values():c.clicked.connect(lambda:preset.setCurrentIndex(0))
+        form.addRow('Default',preset)
+        desc=QPlainTextEdit();desc.setPlainText(p.get('description',''));desc.setPlaceholderText('Optional identity details. Specify clothing only if you want it locked.')
+        form.addRow('Description',desc)
+        buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel)
+        buttons.rejected.connect(d.reject);col.addWidget(buttons)
+        def save():
+            name=handle.text().strip().lstrip('@')
+            assets={s:b.currentData() for s,(b,c) in fields.items() if b.currentData()}
+            enabled=[s for s,(b,c) in fields.items() if c.isChecked() and s in assets]
+            try:
+                if not valid(name):raise ValueError('Use 1–32 letters, digits or underscores starting with a letter. Numbered media tags are reserved.')
+                if not key and name.lower() in self.profiles:raise ValueError('That handle already exists.')
+                if not enabled and not desc.toPlainText().strip():raise ValueError('Include a resource or enter a description.')
+                if any(v not in available for v in assets.values()):raise ValueError('Clear or replace unavailable resources first.')
+                if TOKEN.search(desc.toPlainText()):raise ValueError('Use plain text in descriptions. Assign media above.')
+                self.save(name.lower(),dict(name=name,assets=assets,enabled=enabled,description=desc.toPlainText().strip()))
+            except Exception as e:return QMessageBox.warning(d,'Cameos',str(e))
+            d.accept()
+        buttons.accepted.connect(save)
+        return d.exec()
+    def manage(self,parent=None):
+        if self.error:return QMessageBox.warning(parent or self.w,'Cameos',self.error)
+        d=QDialog(parent or self.w);d.setWindowTitle('JUSTJAY Studio   /   Cameos');d.resize(690,510)
+        col=QVBoxLayout(d)
+        col.addWidget(QLabel('Saved Cameos   ·   Type @ in a prompt to attach a profile'))
+        table=QListWidget();table.setIconSize(QSize(46,46));col.addWidget(table,1)
+        bar=QHBoxLayout();col.addLayout(bar)
+        def button(layout,text,fn):
+            b=QPushButton(text);b.clicked.connect(lambda:fn());layout.addWidget(b);return b
+        def key():return table.currentItem().data(Qt.UserRole) if table.currentItem() else None
+        def refresh():
+            old=key() or next(iter(self.active()),None);table.clear()
+            for tag,_,path in self.entries():
+                k=tag[1:].lower()
+                item=QListWidgetItem(tag+'   ·   '+(', '.join(SLOTS[s][0] for s in self.slots(k)) or 'Description'))
+                if path:item.setIcon(icon(path))
+                item.setData(Qt.UserRole,k);table.addItem(item)
+                if k==old:table.setCurrentItem(item)
+            if not key():table.setCurrentRow(0)
+        def remove():
+            k=key()
+            if not k:return
+            if k in self.active():return QMessageBox.information(d,'Cameos','Remove this handle from the current prompt first.')
+            if QMessageBox.question(d,'Remove profile',f'Remove @{self.profiles[k]["name"]}? Library files will stay. Older prompts will lose this link.')==QMessageBox.Yes:
+                try:self.save(k,None)
+                except Exception as e:return QMessageBox.warning(d,'Cameos',str(e))
+                refresh()
+        def insert():
+            if key():
+                self.w.prompt.insert_reference('@'+self.profiles[key()]['name'])
+                d.accept()
+        button(bar,'New Cameo',lambda:self.edit(d) and refresh())
+        button(bar,'Edit',lambda:key() and self.edit(d,key()) and refresh())
+        button(bar,'Remove profile',remove)
+        if parent is None:button(bar,'Insert @handle',insert)
+        box=QGroupBox('This prompt only   ·   Saved defaults stay unchanged')
+        temp=QHBoxLayout(box);col.addWidget(box)
+        mode=QComboBox();mode.addItems(['Saved default',*PRESETS,'Custom']);temp.addWidget(mode)
+        toggles={s:QCheckBox(title) for s,(title,kind) in SLOTS.items()}
+        for c in toggles.values():temp.addWidget(c)
+        def update():
+            k=key();box.setEnabled(k in self.active())
+            for s,c in toggles.items():
+                c.setEnabled(bool(k and s in self.profiles[k]['assets']))
+                c.setChecked(bool(k and s in self.slots(k)))
+            mode.setCurrentIndex(0 if k not in self.overrides else next((i for i,v in enumerate(PRESETS.values(),1) if v==self.overrides[k]),4))
+        def change(choice):
+            k=key()
+            if not k:return
+            if choice=='Saved default':self.overrides.pop(k,None)
+            elif choice in PRESETS:self.overrides[k]=PRESETS[choice]
+            else:self.overrides[k]=[s for s,c in toggles.items() if c.isChecked()]
+            self.changed()
+            refresh()
+        for c in toggles.values():c.clicked.connect(lambda:change('Custom'))
+        mode.activated.connect(lambda i:change(mode.itemText(i)))
+        table.currentRowChanged.connect(lambda *_:update())
+        table.itemDoubleClicked.connect(lambda *_:self.edit(d,key()) and refresh())
+        refresh();update()
+        if parent is None:button(col,'Review provider prompt and files',lambda:self.review(d))
+        button(col,'Done',d.accept)
+        d.exec()
+    def review(self,parent,confirm=False):
+        try:text=self.compile()
+        except ValueError as e:
+            QMessageBox.warning(parent,'Check Cameos',str(e));return False
+        d=QDialog(parent);d.setWindowTitle('Cameos   /   Review references');d.resize(660,490)
+        col=QVBoxLayout(d)
+        names={self.w.library.path(a):a['name'] for a in self.assets().values()}
+        files='\n'.join(f'{tag}   {names.get(p,p.name)}' for tag,_,p in self.w.prompt.entries)
+        view=QPlainTextEdit();view.setReadOnly(True)
+        view.setPlainText(files+'\n\n'+text);col.addWidget(view)
+        msg=QLabel('References can add charges. Only continue with permission to share these files and voices with the provider.')
+        msg.setWordWrap(True);col.addWidget(msg)
+        actions=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel if confirm else QDialogButtonBox.Close)
+        if confirm:actions.button(QDialogButtonBox.Ok).setText('Use these references')
+        actions.accepted.connect(d.accept);actions.rejected.connect(d.reject);col.addWidget(actions)
+        return d.exec()==QDialog.Accepted

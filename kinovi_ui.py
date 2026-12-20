@@ -158,7 +158,8 @@ class KinoviUI:
     def kinovi_get_quote(self):
         if not self.current or not self.schema or not self.kkey:return self.note('Load a model contract first.')
         if self.active_job or any(k=='quote' for _,k in self.jobs.values()):return
-        self.invalidate();revision=self.revision;key=self.kkey;mid=self.current['id'];schema=self.schema;values={**getattr(self,'kinovi_auto_inputs',{}),**self.values()};refs=list(self.refs);prompt=self.prompt.toPlainText().strip();opt=self.optimize_images.isChecked()
+        if self.cameos.active() and not self.cameos.review(self,True):return
+        self.invalidate();revision=self.revision;key=self.kkey;mid=self.current['id'];schema=self.schema;values={**getattr(self,'kinovi_auto_inputs',{}),**self.values()};refs=list(self.refs);prompt=self.cameos.compile().strip();opt=self.optimize_images.isChecked()
         known={tag.lower() for tag,_,_ in self.prompt.entries}
         if any(t.lower() not in known for t in re.findall(r'@(?:Image|Video|Audio)\d+\b',prompt,re.I)):return QMessageBox.warning(self,'Missing reference','Resolve missing reference tags before quoting.')
         if refs and QMessageBox.question(self,'Upload references','Validate price by uploading the selected reference files to Kinovi temporary storage? No generation is submitted. Links expire in seven days.')!=QMessageBox.Yes:return

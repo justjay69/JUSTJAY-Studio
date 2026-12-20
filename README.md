@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.9.1 Alpha · AI Creative Workspace for Windows**
+**v0.9.2 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -13,6 +13,17 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 | Kinovi AI | Live, paginated model catalog, including MAGI2 and MiniMax when available | Live credit estimates, submission credit ceiling, task polling and downloads |
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
+
+## Cameos in v0.9.2 Alpha
+
+Use your normal shortcut or Start.bat. Profiles saved in the Cameos preview carry over automatically when you use the same installation.
+
+1. Select media in **Media Library** and click **New Cameo from selection**. Assign a unique handle, up to two images, a voice recording, a video and optional description.
+2. Type **@** in Create or Story Studio. Narrow the list as you type and choose a profile with Tab, Enter or a click. Repeated mentions reuse the same attachments.
+3. Open **Cameos** beside Prompt to change a profile or adjust an active Cameo for this prompt. Basic uses the primary image. Enhanced adds the voice. Full consistency includes all assigned files. Clear the prompt to reset temporary choices.
+4. Choose **Review provider prompt and files** to check the numbered tags and references. Use a compatible reference model. Review costs and use media and voices you have permission to share with your provider.
+
+Profiles are stored locally in `Library/cameos.json` and link to your library files. Keep both when moving your installation. Voice and appearance matching depend on the model.
 
 ## Take Manager in v0.9.1 Alpha
 

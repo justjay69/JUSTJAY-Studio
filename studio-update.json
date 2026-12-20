@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.9.1",
-  "notes": "Story Studio checks new takes against the previous scene. Compare visual matches, motion, lighting and time lost, loop the join, then choose a take. Standard Create and Continue Video stay unchanged.",
+  "version": "0.9.2",
+  "notes": "Cameos are here. Save profiles with photos, voice and video in Media Library, then type @ in Create or Story Studio. Review attachments before submitting. Existing preview profiles carry over.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "4413776c0659d0d1cb3edd251b6f4b48d197173c4aeeb92ff7834076af9cbe6b",
@@ -10,19 +10,19 @@
     "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
     "kinovi.py": "c1a480c0c4279165e4b6dc9694a31d151e3b36f0a8da8596f274a0711cd5534c",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
-    "kinovi_ui.py": "56dc8d7fe3c75155d51a109d79d857e549a719067506e063db9b0e310b69edfa",
+    "kinovi_ui.py": "fd9e2283edda4a0585ad8f7df509e594d5e674fcaf5ddda549f0e95ef72143fb",
     "modern_ui.py": "a558986cc632bf33c036abe9ffe95355d453e89090db1447fd0f7e3848365fb2",
     "optimization.py": "75e142be53d515a33f5c5cd60e4b9938125400d883ef3d1e0aa864c07d684a3d",
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "723b3b5d9e77c6f10df5deb019427cc2e7987408ffb93c0ae8d7f186d6d4456b",
+    "studio.py": "b3480830162c419ffb6fe7077894c4a29c7511e7817eeeca19b2469f4d7c6c52",
     "studio_caption.py": "639df41378a7eac56ea3f505d9069e93e1805a62ca63738027acebc7879e2a16",
-    "studio_updates.py": "524b68a8533da25368f5552cac54253dc98679135c829407d8abac5d07ae2224",
+    "studio_updates.py": "e379af25ce1eb7da6194013b28baa47494447854cadd96f0c0be26e4a7eca395",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "609ccfc8523060b80a14e32804ac89a6dfbf5dcc2ba4d177e7cf757e0bff033f",
+    "workbench.py": "b43986ba0bfaefbf4f5aa143ac57763fe2345106e62e5afb49fcde05e9e5d09d",
     "workspace.py": "5ffb4c93644f42183ea0a71d164afeb1fd264cd2b220fc5f3a337899ed5b5d37"
   }
 }

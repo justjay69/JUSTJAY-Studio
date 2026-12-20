@@ -253,6 +253,9 @@ class ReferenceHighlighter(QSyntaxHighlighter):
             fmt=QTextCharFormat();fmt.setForeground(QColor(fg));fmt.setBackground(QColor(bg));fmt.setFontWeight(QFont.Weight.DemiBold)
             self.styles[kind]=fmt
     def highlightBlock(self,text):
+        for m in workbench.TOKEN.finditer(text):
+            if m[1].lower() in getattr(self,'profiles',{}):
+                self.setFormat(len(text[:m.start()].encode('utf-16-le','surrogatepass'))//2,len(m[0]),self.styles['audio'])
         for m in re.finditer(r'(?<![\w@])@(Image|Video|Audio)[0-9]+(?!\w)',text,re.IGNORECASE):
             kind=m.group(1).lower() if m.group().lower() in self.known else 'missing'
             start=len(text[:m.start()].encode('utf-16-le','surrogatepass'))//2
@@ -261,7 +264,7 @@ class ReferenceHighlighter(QSyntaxHighlighter):
 class ReferenceEditor(QPlainTextEdit):
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.entries=[]
+        self.entries=[];self.cameos=None
         self.highlighter=ReferenceHighlighter(self.document())
         # Child overlay, not a separate popup window: works inside modal dialogs.
         self.picker=QListWidget(self.viewport())
@@ -276,19 +279,26 @@ class ReferenceEditor(QPlainTextEdit):
         self.cursorPositionChanged.connect(self.hide_if_outside)
         self.verticalScrollBar().valueChanged.connect(lambda _:self.picker.hide())
         self.horizontalScrollBar().valueChanged.connect(lambda _:self.picker.hide())
+    def set_cameos(self,manager):
+        self.cameos=manager
+        self.highlighter.profiles=manager.profiles
+        self.highlighter.rehighlight()
+    def choices(self):
+        return (list(self.cameos.entries()) if self.cameos else [])+self.entries
     def set_references(self,entries):
+        if self.cameos:self.highlighter.profiles=self.cameos.profiles
         self.entries=list(entries)
         self.highlighter.known={tag.lower() for tag,_,_ in entries}
         self.highlighter.rehighlight()
         self.picker.hide()
     def prefix(self):
         c=self.textCursor();c.movePosition(QTextCursor.StartOfBlock,QTextCursor.KeepAnchor)
-        m=re.search(r'(?<![\w@])@[A-Za-z0-9]*$',c.selectedText())
+        m=re.search(r'(?<![\w@])@[A-Za-z0-9_]*$',c.selectedText())
         return m.group() if m else ''
     def hide_if_outside(self):
         if not self.prefix():self.picker.hide()
     def insert_reference(self,tag):
-        if tag not in [x[0] for x in self.entries]:return
+        if tag not in [x[0] for x in self.choices()]:return
         c=self.textCursor();prefix=self.prefix()
         c.beginEditBlock()
         if prefix:c.movePosition(QTextCursor.Left,QTextCursor.KeepAnchor,len(prefix))
@@ -296,13 +306,17 @@ class ReferenceEditor(QPlainTextEdit):
         self.picker.hide();self.setFocus()
     def show_references(self):
         prefix=self.prefix().lower()
-        matches=[x for x in self.entries if prefix and x[0].lower().startswith(prefix)]
+        matches=[x for x in self.choices() if prefix and x[0].lower().startswith(prefix)]
         if not matches:self.picker.hide();return
         self.picker.clear()
         for tag,role,path in matches:
-            item=QListWidgetItem(f'{tag}  |  {path.name}  |  {role}')
+            if role=='Cameo':
+                slots=self.cameos.slots(tag[1:].lower())
+                item=QListWidgetItem(tag+'    ·    '+(' + '.join(workbench.SLOTS[s][0] for s in slots) or 'Description'))
+                if path:item.setIcon(workbench.icon(path))
+            else:item=QListWidgetItem(f'{tag}  |  {path.name}  |  {role}')
             item.setData(Qt.UserRole,tag)
-            if tag.startswith('@Image'):
+            if role!='Cameo' and tag.startswith('@Image'):
                 reader=QImageReader(str(path));size=reader.size()
                 if size.isValid():
                     size.scale(48,48,Qt.KeepAspectRatio);reader.setScaledSize(size)
@@ -416,7 +430,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.1 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.2 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -536,6 +550,13 @@ class Window(QMainWindow, KinoviUI):
         self.reference_preview_pending={};self.reference_preview_cache={}
         self.reference_preview_timer=QTimer(self);self.reference_preview_timer.setInterval(100);self.reference_preview_timer.timeout.connect(self.poll_reference_previews)
         self.shell=Shell(self,outer,top,tools,split);alpha_ui.install(self);workbench.arrange(self,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle);picker.setup(self,l,mr);self.render_refs()
+        self.cameos=workbench.Cameos(self)
+        self.cameos.button=QPushButton('Cameos')
+        self.cameos.button.clicked.connect(lambda:self.cameos.manage())
+        prompt_header.insertWidget(3,self.cameos.button)
+        self.prompt.set_cameos(self.cameos)
+        self.prompt.setPlaceholderText('Describe the scene. Type @ to find a Cameo or reference.')
+        self.prompt.textChanged.connect(self.cameos.sync)
         stories=QPushButton('Story Studio')
         stories.setStyleSheet('background:#533798;color:white;font-weight:bold')
         stories.clicked.connect(lambda:open_story(self))
@@ -694,7 +715,8 @@ class Window(QMainWindow, KinoviUI):
         if self.active_job:return
         if not self.vkey:return self.settings()
         try:
-            project=self.project_data();v=self.values();prompt=self.prompt.toPlainText().strip();refs=list(self.refs)
+            if self.cameos.active() and not self.cameos.review(self,True):return
+            prompt=self.cameos.compile().strip();project=self.project_data();v=self.values();refs=list(self.refs)
             if not prompt:raise ValueError('Enter a prompt')
             reference_stats(refs,self.optimize_images.isChecked())
             body={'model':self.current['id'],'pe_mode':v['pe_mode'],'jobs':[{'prompt':prompt,'duration':v['duration'],'aspect_ratio':v['aspect_ratio'],'resolution':v['resolution']}]}
@@ -750,7 +772,7 @@ class Window(QMainWindow, KinoviUI):
         dialog.setSizeGripEnabled(True);dialog.resize(900,650)
         layout=QVBoxLayout(dialog)
         layout.addWidget(QLabel('PROMPT — Type @ to insert a reference.'))
-        editor=ReferenceEditor(dialog);editor.set_references(list(self.prompt.entries))
+        editor=ReferenceEditor(dialog);editor.set_cameos(self.cameos);editor.set_references(list(self.prompt.entries))
         editor.setPlainText(self.prompt.toPlainText());layout.addWidget(editor,1)
         cursor=editor.textCursor();cursor.setPosition(self.prompt.textCursor().position());editor.setTextCursor(cursor)
         footer=QHBoxLayout();layout.addLayout(footer)
@@ -1147,7 +1169,7 @@ class Window(QMainWindow, KinoviUI):
         b=QPushButton('Cancel');layout.addWidget(b);b.clicked.connect(dlg.reject);dlg.exec()
 
     def project_data(self):
-        return {'provider':self.provider,'format':'justjay-project-v1','creation_name':self.creation_name.text(),'model':self.current['id'] if self.current else None,'prompt':self.prompt.toPlainText(),'settings':self.values(),'budget':self.budget_value(),'references':[{'kind':k,'role':r,'path':str(p),'library_id':next((a['id'] for a in self.library.items if self.library.path(a)==p),None)} for k,r,p in self.refs]}
+        return {'cameos':self.cameos.state(),'provider':self.provider,'format':'justjay-project-v1','creation_name':self.creation_name.text(),'model':self.current['id'] if self.current else None,'prompt':self.prompt.toPlainText(),'settings':self.values(),'budget':self.budget_value(),'references':[{'kind':k,'role':r,'path':str(p),'library_id':next((a['id'] for a in self.library.items if self.library.path(a)==p),None)} for k,r,p in self.refs]}
     def save_project(self):
         folder=ROOT/'Projects';folder.mkdir(exist_ok=True)
         f,_=QFileDialog.getSaveFileName(self,'Save Project',str(folder/'project.json'),'JSON (*.json)')
@@ -1202,7 +1224,14 @@ class Window(QMainWindow, KinoviUI):
                 archived.append((k,r,p))
             refs=archived
             self.end_takes()
-            self.creation_name.setText(d.get('creation_name',raw.get('creation_name','')));self.refs=refs;self.render_refs();self.prompt.setPlainText(d['prompt']);self.invalidate()
+            self.creation_name.setText(d.get('creation_name',raw.get('creation_name','')))
+            self.cameos.busy=True
+            try:
+                self.refs=refs
+                self.cameos.restore(d.get('cameos'),refs)
+                self.render_refs();self.prompt.setPlainText(d['prompt'])
+            finally:self.cameos.busy=False
+            self.cameos.sync();self.invalidate()
             mid=d.get('model');self.pending_restore=None
             provider='kinovi' if d.get('provider')=='kinovi' else 'vivix' if d.get('provider')=='vivix' or mid in VIVIX_MODELS else 'mart'
             if provider!=self.provider:self.provider_select.setCurrentIndex({'mart':0,'vivix':1,'kinovi':2}[provider])
@@ -1243,6 +1272,13 @@ class Window(QMainWindow, KinoviUI):
         l.addLayout(header)
         header.addWidget(alpha_ui.label('Relink reference' if replacing else 'Media Library','title'))
         search=QLineEdit();search.setPlaceholderText('Search name, description or category');header.addWidget(search,1)
+        if not replacing:
+            profiles=QPushButton('Cameos')
+            profiles.clicked.connect(lambda:self.cameos.manage(d))
+            header.addWidget(profiles)
+            add_profile=QPushButton('New Cameo from selection')
+            add_profile.clicked.connect(lambda:self.cameos.edit(d,selected=selected()))
+            header.addWidget(add_profile)
         defaults=['Uncategorized','Characters','Locations','Vehicles','Props','Voices','Generated Media','Other']
         def categories():return sorted(set(defaults+self.cfg.get('asset_categories',[])+[a.get('category','Uncategorized') for a in self.library.items]),key=str.casefold)
         controls=QHBoxLayout();l.addLayout(controls)
@@ -1440,7 +1476,9 @@ class Window(QMainWindow, KinoviUI):
             item=grid.itemAt(pos)
             if not item:return
             if not item.isSelected():grid.clearSelection();item.setSelected(True)
-            menu=QMenu(d);menu.addAction('Edit details',edit);menu.addAction('Categorize selected',bulk_category);menu.addAction('Toggle favorite',favorite);menu.addAction('Preview',preview);menu.addAction('Download / Save As',download_selected);menu.addAction('Regenerate thumbnail',regenerate);menu.addSeparator();menu.addAction('Restore from Trash',restore_trash) if current_filter()[0]=='trash' else menu.addAction('Delete — move to Trash',trash_selected);menu.exec(grid.viewport().mapToGlobal(pos))
+            menu=QMenu(d)
+            if not replacing:menu.addAction('New Cameo from selection',lambda:self.cameos.edit(d,selected=selected()))
+            menu.addAction('Edit details',edit);menu.addAction('Categorize selected',bulk_category);menu.addAction('Toggle favorite',favorite);menu.addAction('Preview',preview);menu.addAction('Download / Save As',download_selected);menu.addAction('Regenerate thumbnail',regenerate);menu.addSeparator();menu.addAction('Restore from Trash',restore_trash) if current_filter()[0]=='trash' else menu.addAction('Delete — move to Trash',trash_selected);menu.exec(grid.viewport().mapToGlobal(pos))
         grid.setContextMenuPolicy(Qt.CustomContextMenu);grid.customContextMenuRequested.connect(context_menu)
         def remove_assets():
             items=selected()
@@ -1687,6 +1725,7 @@ class Window(QMainWindow, KinoviUI):
     def relink(self):
         i=self.list.currentRow()
         if i<0:return
+        if self.refs[i] in self.cameos.auto:return self.cameos.manage()
         k,r,old=self.refs[i]
         choice,ok=QInputDialog.getItem(self,'Replace reference','Choose replacement source',['Media Library','Browse local files'],editable=False)
         if not ok:return
@@ -1705,12 +1744,14 @@ class Window(QMainWindow, KinoviUI):
     def remove(self):
         rows=sorted({index.row() for index in self.list.selectedIndexes()},reverse=True)
         if not rows:return
+        if any(self.refs[i] in self.cameos.auto for i in rows):return self.cameos.manage()
         for i in rows:
             if 0<=i<len(self.refs):self.refs.pop(i)
         self.render_refs();self.invalidate()
     def role(self):
         i=self.list.currentRow()
         if i<0:return
+        if self.refs[i] in self.cameos.auto:return self.cameos.manage()
         k,_,p=self.refs[i];v,ok=QInputDialog.getItem(self,'Reference role','Role',['Reference','First frame','Last frame'] if k=='Image' else ['Reference'],editable=False)
         if ok:self.refs[i]=(k,v,p);self.render_refs();self.invalidate()
     def tag(self):
@@ -1737,10 +1778,19 @@ class Window(QMainWindow, KinoviUI):
         tail=QSpinBox();tail.setRange(1,max(1,min(15,int(duration))));tail.setValue(3);tail.setSuffix(' seconds from end');layout.addWidget(tail)
         project=source_project(source,self.library,self.output())
         choices,missing,notes=cast_options(project,self.library,self.refs,self.prompt.toPlainText())
+        prior=project.get('cameos',{}) if project else self.cameos.state()
+        modes=prior.get('modes',{}) if isinstance(prior,dict) else {}
+        prior_names=['@'+self.cameos.profiles[k]['name'] for k in modes if k in self.cameos.profiles]
+        if prior_names:
+            automatic={self.library.resolve(r) for i,r in enumerate(project['references']) if i in prior.get('auto',[]) and isinstance(r,dict)} if project else {r[2] for r in self.cameos.auto}
+            choices=[entry for entry in choices if entry[2] not in automatic]
+            extra=[h for h in prior_names if h[1:].lower() not in workbench.handles(notes,self.cameos.profiles)]
+            notes=(' '.join(extra)+'\n'+notes).strip()
         origin='Saved video project' if project is not None else 'Workspace fallback — verify the cast matches the video'
+        if prior_names:origin+='\nCameos in the cast text load their assigned references. Remove a handle to omit it.'
         if missing:origin+=f' · {missing} unavailable'
         layout.addWidget(QLabel(origin))
-        editor=QPlainTextEdit()
+        editor=ReferenceEditor();editor.set_cameos(self.cameos)
         editor.setPlainText(notes)
         editor.setPlaceholderText('Optional cast assignments from the previous scene')
         editor.setFixedHeight(110)
@@ -1812,15 +1862,19 @@ class Window(QMainWindow, KinoviUI):
                 self.take_reference=(kind,role,p)
                 self.takes_button.setText('Story takes')
                 self.takes_button.show()
+            self.cameos.auto.clear()
+            self.cameos.restore(prior if mode=='video' and insert else {},[])
             self.refs=selected_cast+[(kind,role,p)]
-            self.render_refs()
+            self.cameos.busy=True
+            try:self.render_refs()
+            finally:self.cameos.busy=False
             if insert:
                 tag='@Image1' if mode=='frame' else '@Video1'
                 prefix='Continue immediately from '+tag+'. Preserve established identities, wardrobe, environment, lighting, camera geography and ongoing action. Do not replay the preceding footage. Only change details explicitly requested below.'
                 if mode=='video':
                     prefix=header+'SCENE CONTINUITY\nContinue immediately from the final frame of @Video1. Keep each character’s identity, wardrobe, voice, accent and personality consistent. Match the setting, lighting, camera position, eyelines and movement at the cut. Do not replay footage, repeat dialogue or reintroduce characters. Only change details requested below.'
                 self.prompt.setPlainText(prefix+'\n\nNEW SCENE ACTION:\n'+(story_action or ''))
-            self.invalidate();self.note('Continuation ready. Enter new scene action and confirm generation. Original video unchanged.')
+            self.cameos.sync();self.invalidate();self.note('Continuation ready. Enter new scene action and confirm generation. Original video unchanged.')
         self.task(work,done)
     def preview_media_status(self,status):
         media=QMediaPlayer.MediaStatus
@@ -2100,7 +2154,8 @@ class Window(QMainWindow, KinoviUI):
         if self.provider=="kinovi":return self.kinovi_get_quote()
         if self.provider=="vivix":return
         if not self.current or not self.schema:return self.note('Select a model with a published parameter schema first.')
-        model=self.current['id'];schema=self.schema;prompt=self.prompt.toPlainText();values=self.values();refs=list(self.refs);budget=self.budget_value();auto=self.spend_mode.currentData()=='auto';a=API(self.key);ep=self.endpoint()
+        if self.cameos.active() and not self.cameos.review(self,True):return
+        model=self.current['id'];schema=self.schema;prompt=self.cameos.compile();values=self.values();refs=list(self.refs);budget=self.budget_value();auto=self.spend_mode.currentData()=='auto';a=API(self.key);ep=self.endpoint()
         if auto:
             budget=authorized_limit(10000,0,self.ceiling.text())
         if budget is None:return self.note('Enter a valid spending limit first.')
