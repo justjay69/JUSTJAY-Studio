@@ -10,7 +10,7 @@ from creative_defaults import preferred_default, kind as creative_kind
 from kinovi_options import valid_value, duration_spec, duration_metadata
 from duration_settings import DEFAULT_DURATION, is_duration, seconds, match_duration, parse_duration, initial_duration
 from kinovi import SERVICE as KINOVI_SERVICE
-from continuation import extract, probe, source_project, cast_options, cast_header
+from continuation import extract, probe, probe_details, match_aspect, source_project, cast_options, cast_header
 from vivix import reference_stats, attach_references
 from vivix_pricing import DEFAULT as VIVIX_PRICING, estimate as vivix_estimate, label as vivix_cost_label
 import json, time, uuid, mimetypes, base64, math, re
@@ -173,6 +173,21 @@ def mart_reference_schema(api,model,schema,refs,status):
     return fresh
 MEDIA_TYPES=[('Image',['.png','.jpg','.jpeg','.webp','.gif','.heic','.avif']),('Video',['.mp4','.mov','.webm']),('Audio',['.mp3','.wav','.m4a','.aac','.ogg'])]
 MEDIA_FILTER="Media ("+" ".join("*"+suffix for _,extensions in MEDIA_TYPES for suffix in extensions)+")"
+
+def apply_continuation_aspect(fields,ratio):
+    if not ratio:return 'Could not read the source aspect ratio. Check the framing before generating.'
+    for name,field in fields.items():
+        if creative_kind(name)!='aspect':continue
+        if isinstance(field,QComboBox):
+            choices=[field.itemData(i) for i in range(field.count())]
+            index=match_aspect(ratio,choices)
+            if index is not None:
+                field.setCurrentIndex(index)
+                return ''
+        elif isinstance(field,QLineEdit) and not field.property('jsonParameter'):
+            field.setText(ratio)
+            return ''
+    return f'Source aspect ratio {ratio} could not be selected for this model. Check the framing before generating.'
 
 def media_kind(p):
     e=p.suffix.lower()
@@ -433,7 +448,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.7 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.8 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -1826,10 +1841,10 @@ class Window(QMainWindow, KinoviUI):
             f,_=QFileDialog.getOpenFileName(self,'Select previous video','','Videos (*.mp4 *.mov *.webm)')
             if not f:return
             source=Path(f)
-        try:duration,_,_=probe(source)
+        try:duration,_,_,ratio=probe_details(source)
         except Exception as e:return QMessageBox.warning(self,'Continue Video',str(e))
         d=QDialog(self);d.setWindowTitle('Continue Video');layout=QVBoxLayout(d)
-        layout.addWidget(QLabel(f'{Path(source).name} · {duration:.2f}s'))
+        layout.addWidget(QLabel(f'{Path(source).name} · {duration:.2f}s'+(f' · {ratio}' if ratio else '')))
         method=QComboBox();method.addItem('Economy — final frame','frame');method.addItem('Premium — video tail','video');method.setCurrentIndex(1);layout.addWidget(method)
         tail=QSpinBox();tail.setRange(1,max(1,min(15,int(duration))));tail.setValue(3);tail.setSuffix(' seconds from end');layout.addWidget(tail)
         project=source_project(source,self.library,self.output())
@@ -1943,7 +1958,11 @@ class Window(QMainWindow, KinoviUI):
                 if mode=='video':
                     prefix=header+'SCENE CONTINUITY\nContinue immediately from the final frame of @Video1. Keep each character’s identity, wardrobe, voice, accent and personality consistent. Match the setting, lighting, camera position, eyelines and movement at the cut. Do not replay footage, repeat dialogue or reintroduce characters. Only change details requested below.'
                 self.prompt.setPlainText(prefix+'\n\nNEW SCENE ACTION:\n'+(story_action or ''))
-            self.cameos.sync();self.invalidate();self.note('Continuation ready. Enter new scene action and confirm generation. Original video unchanged.')
+            self.cameos.sync()
+            warning=apply_continuation_aspect(self.fields,ratio)
+            self.invalidate()
+            self.note(warning or 'Continuation ready. Enter new scene action and confirm generation. Original video unchanged.')
+            if warning:QMessageBox.information(self,'Check aspect ratio',warning)
         self.task(work,done)
     def preview_media_status(self,status):
         media=QMediaPlayer.MediaStatus

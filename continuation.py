@@ -14,14 +14,51 @@ def ffmpeg():
 def run(args,check=True):
     return subprocess.run([ffmpeg(),'-hide_banner','-nostdin',*args],capture_output=True,text=True,errors='replace',timeout=180,check=check,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 
+def display_ratio(info):
+    """Read FFmpeg's first video stream, including pixel aspect and phone rotation."""
+    from fractions import Fraction
+    stream=re.search(r'(?m)^\s*Stream #[^\n]*?Video: ([^\n]+)',info)
+    if not stream:return None
+    line=stream.group(1)
+    dims=re.search(r'\b(\d{1,6})x(\d{1,6})\b',line)
+    if not dims:return None
+    width,height=map(int,dims.groups())
+    if not width or not height:return None
+    ratio=Fraction(width,height)
+    for label in ('DAR','SAR'):
+        match=re.search(label+r' (\d+):(\d+)',line)
+        if match:
+            a,b=map(int,match.groups())
+            if a and b:
+                ratio=Fraction(a,b) if label=='DAR' else ratio*Fraction(a,b)
+                break
+    metadata=re.split(r'(?m)^\s*Stream #',info[stream.end():],maxsplit=1)[0]
+    rotation=re.search(r'(?:rotation of\s+|rotate\s*:\s*)([+-]?\d+(?:\.\d+)?)',metadata,re.I)
+    if rotation and round(float(rotation.group(1)))%180==90:ratio=1/ratio
+    return f'{ratio.numerator}:{ratio.denominator}'
+
+def match_aspect(source,options):
+    """Allow a small rounding difference for encoders that align frame sizes."""
+    def parse(value):
+        m=re.fullmatch(r'\s*(\d+)\s*[:x×/]\s*(\d+)\s*',str(value),re.I)
+        if m and int(m[1]) and int(m[2]):return int(m[1])/int(m[2])
+    target=parse(source)
+    if not target:return None
+    error,index=min(((abs(value/target-1),i) for i,item in enumerate(options)
+                     if (value:=parse(item))),default=(1,None))
+    return index if error<=0.015 else None
+
 @lru_cache(maxsize=256)
 def _probe(path,size,mtime):
     s=run(['-i',path],False).stderr
     m=re.search(r'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)',s)
     if not m:raise ValueError('Cannot determine media duration: '+Path(path).name)
-    h,mi,sec=map(float,m.groups());return h*3600+mi*60+sec, bool(re.search(r'Stream .*Video:',s)),bool(re.search(r'Stream .*Audio:',s))
+    h,mi,sec=map(float,m.groups());return h*3600+mi*60+sec, bool(re.search(r'Stream .*Video:',s)),bool(re.search(r'Stream .*Audio:',s)),display_ratio(s)
 
 def probe(p):
+    return probe_details(p)[:3]
+
+def probe_details(p):
     p=Path(p);s=p.stat();return _probe(str(p.resolve()),s.st_size,s.st_mtime_ns)
 
 def extract(source,folder,method,seconds=3):

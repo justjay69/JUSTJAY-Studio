@@ -46,6 +46,6 @@ if __name__=='__main__':
         w.last=Path(folder)/'clip.mp4'
         w.last.touch()
         for choices in ([],[('Audio',1,Path(folder)/'voice.wav','Voice',True)]):
-            with patch.object(s,'probe',return_value=(5.06,True,False)),patch.object(s,'source_project',return_value=None),patch.object(s,'cast_options',return_value=(choices,0,'')),patch.object(s.QDialog,'exec',inspect_dialog):
+            with patch.object(s,'probe_details',return_value=(5.06,True,False,'9:16')),patch.object(s,'source_project',return_value=None),patch.object(s,'cast_options',return_value=(choices,0,'')),patch.object(s.QDialog,'exec',inspect_dialog):
                 w.continue_video()
     print('PASS')

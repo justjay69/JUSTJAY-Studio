@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.7 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.8 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -230,6 +230,7 @@ def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import json,uuid
+from datetime import date
 from PySide6.QtWidgets import *
 from PySide6.QtCore import Qt,QUrl,QTimer,QSize
 from PySide6.QtGui import QImage,QPixmap,QIcon
@@ -599,6 +600,8 @@ class Story(QDialog):
         if preview and self.cache and self.cache.is_file():
             self.show_clip(self.cache,'Story preview');self.player.play();return
         folder=self.root/'Previews' if preview else self.w.output()
+        if not preview and self.w.date_folders.isChecked():
+            folder=folder/date.today().isoformat()
         path=self.run('Rendering preview…' if preview else 'Exporting from original clips…',
                       lambda:st.render(self.clips,self.edits,folder,preview))
         if not path:return
