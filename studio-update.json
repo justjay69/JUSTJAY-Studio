@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.9.9",
-  "notes": "Premium continuation starts with the final second. Increase the reference length whenever you need more context. Economy still uses the final frame.",
+  "version": "0.9.10",
+  "notes": "Continue Video and Story Studio now default to Economy (final frame). Premium still starts at 1 second and remains adjustable.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "a47b0d945911d476755b99986ba80c0e5453d2b018350fe916eb4660ba8c5d11",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "2f4d19644d5580f6efa1b9335616373f87bb828c5b6e2ffce42ef878c4c050e1",
+    "studio.py": "21a4a3b265c1bfd383b47f24b345e32342957bd063466f27236261994c1eecbb",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "b9154b003fbdab359bc489d1acefcade0c5ecf256b3010028c6ee9a2dc5359fc",
+    "studio_updates.py": "002a5b58f9c11920ea9398f77d0cbe472ccf7903d230782356a2fe543a89e7ae",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "c463a9d71ca492b564c4b73fd2f71a69a941dc5226356cfe03e87ec946f1b204",
+    "workbench.py": "0d5e07920fb61aba6ca1d010edd32e11441aac176b049c2f6a9d2117bb0e7ee6",
     "workspace.py": "5ffb4c93644f42183ea0a71d164afeb1fd264cd2b220fc5f3a337899ed5b5d37"
   }
 }

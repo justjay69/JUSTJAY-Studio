@@ -28,6 +28,11 @@ if __name__=='__main__':
         retain=next(c for c in d.findChildren(s.QCheckBox) if c.text().startswith('Retain'))
         instructions=next(c for c in d.findChildren(s.QCheckBox) if c.text().startswith('Replace prompt'))
         area=next(a for a in d.findChildren(s.QScrollArea) if isinstance(a.widget(),s.QGroupBox))
+        assert method.currentData()=='frame' and instructions.isVisible()
+        assert all(not x.isVisible() for x in (tail,source,editor,retain,area))
+        method.setCurrentIndex(method.findData('video'))
+        app.processEvents()
+        assert tail.isVisible()
         assert method.currentData()=='video' and tail.value()==1
         assert tail.text()=='1 second from end'
         tail.stepUp()

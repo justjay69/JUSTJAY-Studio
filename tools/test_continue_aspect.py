@@ -32,6 +32,7 @@ if __name__=='__main__':
     w.takes_button=s.QPushButton()
     w.task=lambda work,done:done(work(lambda msg:None))
     def select(d):
+        assert d.findChild(s.QComboBox).currentData()=="frame"
         d.findChild(s.QComboBox).setCurrentIndex(mode)
         return 1
     with tempfile.TemporaryDirectory() as folder:
