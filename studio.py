@@ -22,7 +22,7 @@ from optimization import prepare_image
 from thumbnails import VideoThumbnails, AudioThumbnails
 from reference_thumbnails import reference_key, duration_label, read_video_reference, read_audio_reference
 from concurrent.futures import ThreadPoolExecutor
-from workspace import Library, write_json, publish_new, save_creation, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
+from workspace import batch_suffix, Library, write_json, publish_new, save_creation, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
 from urllib.parse import quote, urlparse, urljoin
 import requests, keyring, jsonschema
 from PySide6.QtCore import Qt, QEvent, QThread, Signal, QUrl, QTimer, QSize, QStringListModel, qInstallMessageHandler
@@ -448,7 +448,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.10 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.11 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -517,7 +517,7 @@ class Window(QMainWindow, KinoviUI):
         ca.addStretch()
         self.naming_panel=QWidget();nl=QVBoxLayout(self.naming_panel);nl.setContentsMargins(0,0,0,0);nl.setSpacing(3);l.addWidget(self.naming_panel)
         self.creation_name=QLineEdit();self.creation_name.setPlaceholderText('Creation name (optional — automatic if blank)');nl.addWidget(self.creation_name)
-        naming=QHBoxLayout();nl.addLayout(naming);self.date_folders=QCheckBox('Date folders');self.date_folders.setChecked(self.cfg.get('date_folders',True));naming.addWidget(self.date_folders);self.name_template=QLineEdit(self.cfg.get('name_template','{name}'));self.name_template.setToolTip('Use {name}, {model}, {date}. Studio includes the model and adds a unique six-digit number.');naming.addWidget(self.name_template);naming.addWidget(QLabel('Filename template'))
+        naming=QHBoxLayout();nl.addLayout(naming);self.date_folders=QCheckBox('Date folders');self.date_folders.setChecked(self.cfg.get('date_folders',True));naming.addWidget(self.date_folders);self.name_template=QLineEdit(self.cfg.get('name_template','{name}'));self.name_template.setToolTip('Use {name}, {model}, {date}. Studio includes the model and adds local YYDDD_HHMMSS and a suffix if needed.');naming.addWidget(self.name_template);naming.addWidget(QLabel('Filename template'))
         prompt_header=QHBoxLayout();l.addLayout(prompt_header);prompt_header.addWidget(section_label('Prompt'));prompt_header.addStretch();self.naming_toggle=QPushButton("Filename");self.naming_toggle.setCheckable(True);self.naming_toggle.toggled.connect(self.naming_panel.setVisible);prompt_header.addWidget(self.naming_toggle);expand=QPushButton('Expand');expand.setToolTip('Open a larger prompt editor');expand.clicked.connect(self.expand_prompt);prompt_header.addWidget(expand);clear=QPushButton("Clear");clear.setToolTip("Clear prompt text only (Ctrl+Z to undo)");clear.clicked.connect(self.clear_prompt);prompt_header.addWidget(clear);self.prompt=ReferenceEditor();self.prompt.setPlaceholderText('Describe your scene… Type @ to insert a reference.');self.prompt.setMinimumHeight(110);self.prompt.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding);l.addWidget(self.prompt,1);self.counter=QLabel('0 characters');self.prompt.textChanged.connect(lambda:self.counter.setText(f'{len(self.prompt.toPlainText())} characters'));prompt_header.insertWidget(1,self.counter)
         self.settings_panel=QWidget();settings_layout=QVBoxLayout(self.settings_panel);settings_layout.setContentsMargins(8,0,8,4);settings_layout.setSpacing(3);settings_layout.addWidget(section_label("Model settings"));self.options=CompactSettings();self.form=self.options;settings_layout.addWidget(self.options);left_column_layout.addWidget(self.settings_panel,0)
         self.budget=QLineEdit(str(self.cfg.get('budget',1)));self.budget.setPlaceholderText('Fixed USD limit');self.budget.setToolTip('Maximum authorized charge in USD')
@@ -2341,7 +2341,7 @@ class Window(QMainWindow, KinoviUI):
             raise RuntimeError(json.dumps(result))
         files=[];dest=Path(record.get('output_folder',manifest.parent));stem=creation_stem(dest,record.get('filename_base',manifest.stem),record);items=result.get('results') or result.get('data') or []
         for i,item in enumerate(result.get('results') or result.get('data') or []):
-            ext=mimetypes.guess_extension(item.get('content_type','')) or ('.mp4' if 'video' in record['endpoint'] else '.png');p=dest/(stem+(f'_{i+1}' if len(items)>1 else '')+ext)
+            ext=mimetypes.guess_extension(item.get('content_type','')) or ('.mp4' if 'video' in record['endpoint'] else '.png');p=dest/(stem+batch_suffix(i,len(items))+ext)
             tmp=p.with_name(uuid.uuid4().hex+'.part')
             try:
                 if item.get('url'):a.download(item['url'],tmp)

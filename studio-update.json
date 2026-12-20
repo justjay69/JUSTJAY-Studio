@@ -1,28 +1,28 @@
 {
   "format": 1,
-  "version": "0.9.10",
-  "notes": "Continue Video and Story Studio now default to Economy (final frame). Premium still starts at 1 second and remains adjustable.",
+  "version": "0.9.11",
+  "notes": "Generated media and Story exports now use local YYDDD_HHMMSS names with collision protection. Existing files keep their names.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
-    "continuation.py": "a47b0d945911d476755b99986ba80c0e5453d2b018350fe916eb4660ba8c5d11",
+    "continuation.py": "963a62aceb55ea5bad7d5ef0d52982724592903f584267b3200b3444caf69a50",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
     "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
     "kinovi.py": "c1a480c0c4279165e4b6dc9694a31d151e3b36f0a8da8596f274a0711cd5534c",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
-    "kinovi_ui.py": "fd9e2283edda4a0585ad8f7df509e594d5e674fcaf5ddda549f0e95ef72143fb",
+    "kinovi_ui.py": "d26f5421d056716836c0e1be6c8d2fff534b6a25659a8d66eedcea44e1f52360",
     "modern_ui.py": "a558986cc632bf33c036abe9ffe95355d453e89090db1447fd0f7e3848365fb2",
     "optimization.py": "75e142be53d515a33f5c5cd60e4b9938125400d883ef3d1e0aa864c07d684a3d",
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "21a4a3b265c1bfd383b47f24b345e32342957bd063466f27236261994c1eecbb",
+    "studio.py": "18f9fa325f092f51ae1cc5d599343b418bef50a4228393a8503b664d125f2209",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "002a5b58f9c11920ea9398f77d0cbe472ccf7903d230782356a2fe543a89e7ae",
+    "studio_updates.py": "46f50a487814d507d2db14a9a5988dbc1df98133231cad0bcf0f8b1a55d47be8",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "0d5e07920fb61aba6ca1d010edd32e11441aac176b049c2f6a9d2117bb0e7ee6",
-    "workspace.py": "5ffb4c93644f42183ea0a71d164afeb1fd264cd2b220fc5f3a337899ed5b5d37"
+    "workbench.py": "b98cc7e230ce50a912459e55f1523b661df5614b6597c8fe189bd1577aa6558e",
+    "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   }
 }

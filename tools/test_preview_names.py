@@ -12,7 +12,7 @@ class PreviewNames(unittest.TestCase):
             w=s.Window()
             self.assertEqual(w.library.root,Path(tmp)/'Library')
             items=[]
-            for i,title in enumerate(['W1.2_817737','W1.2_004']):
+            for i,title in enumerate(['W1.2_26354_010725','W1.2_004']):
                 src=Path(tmp)/(title+'.png')
                 pix=s.QPixmap(10+i,10)
                 pix.fill(s.Qt.red)
@@ -20,7 +20,7 @@ class PreviewNames(unittest.TestCase):
                 items.append(w.library.add(src,'Image'))
             paths=[w.library.path(a) for a in items]
             w.show_media(paths[0],sequence=paths)
-            self.assertEqual(w.filename.text(),'W1.2_817737.png')
+            self.assertEqual(w.filename.text(),'W1.2_26354_010725.png')
             self.assertEqual(w.last,paths[0].resolve())
             w.next_media.click()
             self.assertEqual(w.filename.text(),'W1.2_004.png')
@@ -35,9 +35,9 @@ class PreviewNames(unittest.TestCase):
             self.assertTrue(paths[0].exists())
             w.show_media(src)
             self.assertEqual(w.filename.text(),src.name)
-            items[0].update(file='Videos/06fe547f8696d8d05c2f.mp4',name='W1.2_817737')
+            items[0].update(file='Videos/06fe547f8696d8d05c2f.mp4',name='W1.2_26354_010725')
             w.show_media(w.library.path(items[0]))
-            self.assertEqual(w.filename.text(),'W1.2_817737.mp4')
+            self.assertEqual(w.filename.text(),'W1.2_26354_010725.mp4')
             self.assertEqual(w.delete_view.text(),'Remove entry…')
             self.assertEqual(s.export_name(w.last,'X'*100+'_817737'),'X'*100+'_817737.mp4')
             w.close()

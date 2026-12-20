@@ -7,7 +7,7 @@ from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QComboBox, QDialog, QVBoxLayout, QPlainTextEdit, QPushButton, QFormLayout, QLabel
 from kinovi import Kinovi, SERVICE, build_inputs, public_rates, attach_public_rates
 from kinovi_options import valid_value, options_plan, presentation_schema, duration_spec, duration_metadata
-from workspace import write_json, publish_new, save_creation, job_folder, move_job, creation_stem
+from workspace import batch_suffix, write_json, publish_new, save_creation, job_folder, move_job, creation_stem
 from optimization import prepare_image
 
 ROOT=Path(__file__).resolve().parent
@@ -210,7 +210,7 @@ class KinoviUI:
                 check_stop();url=item['url'];ext=Path(urlparse(url).path).suffix.lower()
                 if ext not in allowed:ext={'image/png':'.png','image/jpeg':'.jpg','video/mp4':'.mp4','audio/wav':'.wav','audio/mpeg':'.mp3','image/webp':'.webp'}.get(item.get('mediaType'))
                 if not ext:raise RuntimeError('Unsupported output type: '+str(item.get('mediaType')))
-                p=dest/(stem+(f'_{i+1}' if len(outputs)>1 else '')+ext);tmp=p.with_name(uuid.uuid4().hex+'.part')
+                p=dest/(stem+batch_suffix(i,len(outputs))+ext);tmp=p.with_name(uuid.uuid4().hex+'.part')
                 try:a.download(url,tmp);publish_new(tmp,p);files.append(str(p))
                 finally:tmp.unlink(missing_ok=True)
             record.update(outputs=files,completed_at=time.time());save_creation(dest/(stem+'.json'),record);manifest.unlink(missing_ok=True)

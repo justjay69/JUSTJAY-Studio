@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.9.10 Alpha · AI Creative Workspace for Windows**
+**v0.9.11 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -120,7 +120,7 @@ Preview, Previous, Next, deletion prompts and Save As now use the Media Library 
 
 ## Output filenames in v0.8.5 Alpha
 
-New generations include the model and a random six-digit number, for example `W1.2_482917.mp4` and `W1.2_482917.json`. Custom names appear before the model. A batch shares a number and adds an index to each media file. History Rename and Save As allocate a new number and preserve the creation ID in the JSON. Existing outputs stay unchanged.
+New outputs use local time at filename reservation. For example, `W1.2_26354_010725.mp4` and `W1.2_26354_010725.json` share a name for day 354 of 2026 at 01:07:25. Story exports use the same pattern with a Story prefix. Custom names still precede the model. Same-second collisions add `_02`, `_03` and so on. Batch media add `_item01`, `_item02` and share a JSON manifest. History Rename and Save As reserve a fresh name and preserve the creation ID. Existing files keep their names.
 
 Keep `creation_numbers.sqlite3` in your Studio folder. It remembers issued numbers across date folders and restarts on this installation. Independent installations may issue the same number.
 

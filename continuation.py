@@ -189,7 +189,7 @@ def cast_options(project,library,refs,prompt):
 """Local, non-destructive continuation edits. All trim positions use 24 fps."""
 from dataclasses import dataclass
 from PIL import Image, ImageChops, ImageStat
-from workspace import publish_new
+from workspace import publish_new, creation_stem
 
 FPS = 24
 WINDOW = 5
@@ -392,7 +392,8 @@ def render(clips,edits,folder,preview=False,join=None):
     folder.mkdir(parents=True,exist_ok=True)
     uid=uuid.uuid4().hex[:12]
     tmp=folder/('.'+uid+'.part.mp4')
-    target=folder/(('Preview_' if preview else 'Story_')+uid+'.mp4')
+    stem='Preview_'+uid if preview else creation_stem(folder,'Story',{})
+    target=folder/(stem+'.mp4')
     try:
         execute(['-n',*args,'-filter_complex_threads','2','-filter_complex',';'.join(graph),*maps,
                  '-r','24','-c:v','libx264','-preset','veryfast' if preview else 'fast','-crf','23' if preview else '15','-movflags','+faststart',str(tmp)],1800)

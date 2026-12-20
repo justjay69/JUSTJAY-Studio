@@ -1,5 +1,5 @@
-"""Local workspace storage; no network or database."""
-import json, hashlib, shutil, uuid, os, secrets, sqlite3
+"""Local workspace storage; no network access."""
+import json, hashlib, shutil, uuid, os, sqlite3
 from contextlib import closing
 from pathlib import Path
 from datetime import datetime, timezone
@@ -205,8 +205,11 @@ def safe_name(value,limit=100):
 
 NUMBER_DB = Path(__file__).resolve().with_name('creation_numbers.sqlite3')
 
+def local_stamp():
+    return datetime.now().strftime('%y%j_%H%M%S')
+
 def creation_stem(folder, name, record):
-    """Reserve a six-digit number across all output folders and Studio processes."""
+    """Reserve a local timestamped name across Studio processes and output folders."""
     folder=Path(folder)
     folder.mkdir(parents=True,exist_ok=True)
     model=record.get('filename_model') or (record.get('project') or {}).get('model') or (record.get('request') or {}).get('model')
@@ -216,22 +219,29 @@ def creation_stem(folder, name, record):
         if not re.search(r'(?<![a-z0-9])'+re.escape(label)+r'(?![a-z0-9])',base,re.I):
             prefix=base[:max(0,99-len(label))].rstrip(' ._')
             base=prefix+'_'+label if prefix else label
-    with closing(sqlite3.connect(str(NUMBER_DB),timeout=10)) as db:
-        db.execute('CREATE TABLE IF NOT EXISTS issued (number INTEGER PRIMARY KEY)')
-        for _ in range(256):
-            number=100000+secrets.randbelow(900000)
-            stem=f'{base}_{number}'
-            # A unique database key reserves the number even during simultaneous saves.
-            with db:
-                if not db.execute('INSERT OR IGNORE INTO issued VALUES (?)',(number,)).rowcount:
-                    continue
+    stamp=local_stamp()
+    prefix=f'{base}_{stamp}'
+    existing={p.name.casefold() for p in folder.iterdir() if p.name.casefold().startswith(prefix.casefold())}
+    # Keep the old six-digit ledger intact. A single transaction protects simultaneous exports.
+    with closing(sqlite3.connect(str(NUMBER_DB),timeout=10)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS reserved_names (stem TEXT PRIMARY KEY)')
+        index=1
+        while True:
+            suffix='' if index==1 else f'_{index:02d}'
+            stem=prefix+suffix
             key=stem.casefold()
-            if any(f.name.casefold().startswith((key+'.',key+'_')) for f in folder.iterdir()):
-                continue
-            record.setdefault('creation_id',str(uuid.uuid4()))
-            record['filename_number']=number
-            return stem
-    raise RuntimeError('Could not reserve a unique output number. No files were overwritten.')
+            index+=1
+            if any(n.startswith((key+'.',key+'_')) for n in existing):continue
+            if db.execute('INSERT OR IGNORE INTO reserved_names VALUES (?)',(key,)).rowcount:
+                break
+    record.setdefault('creation_id',str(uuid.uuid4()))
+    record.pop('filename_number',None)
+    record['filename_stamp']=stamp+suffix
+    return stem
+
+def batch_suffix(index,count):
+    # Keep batch members distinct from same-second collisions, including item 10.
+    return f'_item{index+1:02d}' if count>1 else ''
 
 def publish_new(tmp, target):
     """Commit a finished file without replacing an existing destination."""
@@ -264,7 +274,7 @@ def copy_creation(manifest,folder,name,rename=False):
     folder=Path(folder);stem=creation_stem(folder,name,record);created=[]
     try:
         for i,src in enumerate(files):
-            dst=folder/(stem+(f'_{i+1}' if len(files)>1 else '')+src.suffix)
+            dst=folder/(stem+batch_suffix(i,len(files))+src.suffix)
             with src.open('rb') as source, dst.open('xb') as output:
                 created.append(dst)
                 shutil.copyfileobj(source,output)
