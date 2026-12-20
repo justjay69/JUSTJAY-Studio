@@ -171,10 +171,13 @@ def mart_reference_schema(api,model,schema,refs,status):
         raise ValueError('MartLLM: live model response has no usable parameters.properties for '+model+'; no references uploaded.')
     status('MartLLM live schema fields: '+', '.join(sorted(props)))
     return fresh
+MEDIA_TYPES=[('Image',['.png','.jpg','.jpeg','.webp','.gif','.heic','.avif']),('Video',['.mp4','.mov','.webm']),('Audio',['.mp3','.wav','.m4a','.aac','.ogg'])]
+MEDIA_FILTER="Media ("+" ".join("*"+suffix for _,extensions in MEDIA_TYPES for suffix in extensions)+")"
+
 def media_kind(p):
     e=p.suffix.lower()
     if e=='.webm':return 'Video' if probe(p)[1] else 'Audio'
-    for k,ext in [('Image',['.png','.jpg','.jpeg','.webp','.gif','.heic','.avif']),('Video',['.mp4','.mov','.webm']),('Audio',['.mp3','.wav','.m4a','.aac','.ogg'])]:
+    for k,ext in MEDIA_TYPES:
         if e in ext:return k
     raise ValueError('Unsupported file: '+p.name)
 def build_payload(model,schema,prompt,values,refs,validate=True):
@@ -430,7 +433,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.4 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.5 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -1169,8 +1172,13 @@ class Window(QMainWindow, KinoviUI):
         elif paths:self.add([str(p) for p in paths if p.suffix.lower()!='.json'])
         e.acceptProposedAction()
     def open_creation(self):
-        f,_=QFileDialog.getOpenFileName(self,'Open creation or project',str(self.output()),'Media or JSON (*.png *.jpg *.jpeg *.webp *.mp4 *.mov *.webm *.wav *.mp3 *.json);;All files (*)')
-        if f:self.creation_actions(Path(f))
+        f,_=QFileDialog.getOpenFileName(self,'Open creation',str(self.output()),MEDIA_FILTER)
+        if not f:return
+        path=Path(f)
+        if path.suffix.lower()=='.json':
+            QMessageBox.information(self,'Open creation','To open a JSON file, choose Project → Load Project.')
+            return
+        self.creation_actions(path)
     def creation_actions(self,p,ordinary_reference=False,manifest=None,sequence=None):
         if p.suffix.lower()=='.json':return self.restore_project(p)
         if not p.is_file():return self.note('Media file missing: '+str(p))

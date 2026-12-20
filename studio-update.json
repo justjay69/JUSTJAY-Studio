@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.9.4",
-  "notes": "Click a reference thumbnail to see available actions beside References. The Manage dropdown is gone. Use + Files to add mixed media.",
+  "version": "0.9.5",
+  "notes": "Open Creation shows just media files. Studio still finds the matching generation automatically. Use Load Project to open JSON directly.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "4413776c0659d0d1cb3edd251b6f4b48d197173c4aeeb92ff7834076af9cbe6b",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "36d4f27195e2ecf9d4797a8c7bdd6987f09633c063dcb08d1ce43dda01f4dcaa",
+    "studio.py": "3f2b43ccb49d6ba364326857999280557731d7ae5728efc9fd89b294604fbc19",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "3d57cc744bbf0c5513a703b84d878e999580706ede01185639506194a093a53b",
+    "studio_updates.py": "fbeeaa8d0317a8ca50ad1f41c7587d4b7f9e8ecf0acc9a1fc6b26c869e57249a",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "593cc09cb8f39419cdd93d6d271e7f2512170b2dd002996dbed55f18540ea29e",
+    "workbench.py": "ae729c20b80650b57b98e3ac980af4d10251d6c6a4ab70e3138b3ae11d0d334f",
     "workspace.py": "5ffb4c93644f42183ea0a71d164afeb1fd264cd2b220fc5f3a337899ed5b5d37"
   }
 }
