@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.12 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.13 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -232,7 +232,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json,uuid
 from datetime import date
 from PySide6.QtWidgets import *
-from PySide6.QtCore import Qt,QUrl,QTimer,QSize
+from PySide6.QtCore import Qt,QUrl,QTimer,QSize,QEvent
 from PySide6.QtGui import QImage,QPixmap,QIcon
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
 from PySide6.QtMultimedia import QVideoSink
@@ -412,16 +412,55 @@ class Story(QDialog):
         empty.setAlignment(Qt.AlignCenter)
         empty.setStyleSheet('background:#111321;color:#c4bfdd;font-size:15px;border-radius:12px')
         self.stack.addWidget(empty);self.stack.addWidget(self.video)
-        center.addWidget(self.stack,1)
+        self.viewer=QWidget()
+        self.viewer_layout=center
+        self.full_dialog=None
+        center.addWidget(self.viewer,1)
+        view=QVBoxLayout(self.viewer)
+        view.setContentsMargins(0,0,0,0)
+        view.addWidget(self.stack,1)
+        self.video.installEventFilter(self)
         self.player=QMediaPlayer(self);self.sound=QAudioOutput(self)
         self.player.setAudioOutput(self.sound);self.player.setVideoSink(self.video.sink)
         self.slider=PlaybackSlider(self.player)
-        center.addWidget(self.slider)
+        seek=row(view)
+        seek.addWidget(self.slider,1)
+        self.clock=label(seek,'0:00 / 0:00')
+        self.player.durationChanged.connect(self.update_clock)
+        self.player.positionChanged.connect(self.update_clock)
         self.player.durationChanged.connect(lambda n:self.slider.setRange(0,n))
         self.player.positionChanged.connect(self.slider.follow)
         self.player.errorOccurred.connect(lambda *_:self.status.setText('Playback failed. Check the source file.'))
+        self.transport=QWidget()
+        view.addWidget(self.transport)
+        controls=QHBoxLayout(self.transport)
+        controls.setContentsMargins(0,0,0,0)
+        self.toggle=button(controls,'Play',self.play)
+        self.player.playbackStateChanged.connect(
+            lambda state:self.toggle.setText('Pause' if state==QMediaPlayer.PlayingState else 'Play'))
+        self.loop=QCheckBox('Loop')
+        controls.addWidget(self.loop)
+        self.loop.toggled.connect(lambda on:self.player.setLoops(-1 if on else 1))
+        self.mute=button(controls,'Mute',lambda:self.sound.setMuted(not self.sound.isMuted()))
+        self.sound.mutedChanged.connect(lambda on:self.mute.setText('Unmute' if on else 'Mute'))
+        self.volume=QSlider(Qt.Horizontal)
+        self.volume.setRange(0,100)
+        self.volume.setValue(round(self.sound.volume()*100))
+        self.volume.setAccessibleName('Volume')
+        self.volume.setMaximumWidth(120)
+        self.volume.valueChanged.connect(lambda v:self.sound.setVolume(v/100))
+        controls.addWidget(self.volume,1)
+        self.speed=QComboBox()
+        self.speed.setAccessibleName('Playback speed')
+        self.speed.setToolTip('Playback speed (preview only)')
+        for rate in (.25,.5,.75,1,1.25,1.5,2):
+            self.speed.addItem(f'{rate}×',rate)
+        self.speed.setCurrentIndex(3)
+        self.speed.currentIndexChanged.connect(lambda i:self.player.setPlaybackRate(self.speed.itemData(i)))
+        controls.addWidget(self.speed)
+        controls.addStretch()
+        self.full=button(controls,'Full screen',self.fullscreen)
         buttons=row(center)
-        self.toggle=button(buttons,'Play / pause',self.play)
         self.preview=button(buttons,'Preview story',lambda:self.export(True))
         buttons.addStretch()
         self.output=button(buttons,'Export MP4',lambda:self.export(False),True)
@@ -460,6 +499,42 @@ class Story(QDialog):
             try:return result.result()
             except Exception as exc:QMessageBox.warning(self,'Story Studio',str(exc))
 
+    def update_clock(self,*_):
+        def stamp(ms):
+            return f'{ms//60000}:{ms//1000%60:02d}'
+        self.clock.setText(f'{stamp(self.player.position())} / {stamp(self.player.duration())}')
+
+    def eventFilter(self,obj,event):
+        if (obj is self.video and event.type()==QEvent.MouseButtonDblClick
+                and event.button()==Qt.LeftButton):
+            self.fullscreen()
+            return True
+        return super().eventFilter(obj,event)
+
+    def fullscreen(self):
+        if self.full_dialog:
+            self.full_dialog.reject()
+            return
+        if self.player.source().isEmpty():return
+        dialog=QDialog(self,Qt.Window|Qt.FramelessWindowHint)
+        self.full_dialog=dialog
+        dialog.setStyleSheet('QDialog {background:black;border:none}')
+        layout=QVBoxLayout(dialog)
+        layout.setContentsMargins(0,0,0,0)
+        index=self.viewer_layout.indexOf(self.viewer)
+        layout.addWidget(self.viewer)
+        self.full.setText('Exit fullscreen (Esc)')
+        def restore(_):
+            self.viewer_layout.insertWidget(index,self.viewer,1)
+            self.viewer.show()
+            self.full.setText('Full screen')
+            self.full_dialog=None
+            dialog.deleteLater()
+        dialog.finished.connect(restore)
+        dialog.setModal(True)
+        dialog.showFullScreen()
+        self.viewer.show()
+
     def play(self):
         if self.player.playbackState()==QMediaPlayer.PlayingState:self.player.pause()
         else:self.player.play()
@@ -494,7 +569,7 @@ class Story(QDialog):
             item=QListWidgetItem(QIcon(picture(clip)),f'Scene {i+1:02}   ·   {(end-start)/24:.2f}s\n{detail}')
             item.setToolTip(str(clip.path));self.strip.addItem(item)
         self.strip.blockSignals(False)
-        for b in (self.preview,self.toggle,self.output):b.setEnabled(bool(self.clips))
+        for b in (self.preview,self.transport,self.output):b.setEnabled(bool(self.clips))
         loss=sum(map(st.loss,self.edits))
         self.total.setText(f'{len(ranges)} scenes   •   {(sum(c.count for c in self.clips)-loss)/24:.3f} s   •   −{loss/24:.3f} s')
         if self.clips:
