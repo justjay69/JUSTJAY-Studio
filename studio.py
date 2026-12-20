@@ -433,7 +433,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.6 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.7 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -1845,7 +1845,8 @@ class Window(QMainWindow, KinoviUI):
         origin='Saved video project' if project is not None else 'Workspace fallback — verify the cast matches the video'
         if prior_names:origin+='\nCameos in the cast text load their assigned references. Remove a handle to omit it.'
         if missing:origin+=f' · {missing} unavailable'
-        layout.addWidget(QLabel(origin))
+        cast_source=QLabel(origin)
+        layout.addWidget(cast_source)
         editor=ReferenceEditor();editor.set_cameos(self.cameos)
         editor.setPlainText(notes)
         editor.setPlaceholderText('Optional cast assignments from the previous scene')
@@ -1887,7 +1888,12 @@ class Window(QMainWindow, KinoviUI):
         instructions=QCheckBox('Replace prompt with editable continuity instructions');instructions.setChecked(True);layout.addWidget(instructions)
         note=QLabel();note.setWordWrap(True);layout.addWidget(note)
         def refresh(*_):
-            premium=method.currentData()=='video';tail.setEnabled(premium);retain.setEnabled(premium and bool(fields));area.setVisible(premium and bool(fields));cast.setEnabled(retain.isChecked())
+            premium=method.currentData()=='video'
+            for widget in (tail,cast_source,editor):
+                widget.setVisible(premium)
+            retain.setVisible(premium and bool(fields))
+            area.setVisible(premium and bool(fields))
+            cast.setEnabled(retain.isChecked())
             editor.setEnabled(premium and instructions.isChecked())
             msg='Replaces the previous video. Verify checked images and voice references before generating.' if premium else 'Replaces all references with the final frame as First frame. Vivix keyframe fees are not documented.'
 
@@ -1898,7 +1904,14 @@ class Window(QMainWindow, KinoviUI):
             note.setText(msg)
         instructions.toggled.connect(refresh)
         for check,*_ in fields:check.toggled.connect(refresh)
-        method.currentIndexChanged.connect(refresh);tail.valueChanged.connect(refresh);retain.toggled.connect(refresh);refresh()
+        def change_method(*_):
+            refresh()
+            layout.activate()
+            d.resize(d.width(),layout.totalHeightForWidth(d.width()) if layout.hasHeightForWidth() else layout.sizeHint().height())
+        method.currentIndexChanged.connect(change_method)
+        tail.valueChanged.connect(refresh)
+        retain.toggled.connect(refresh)
+        refresh()
         buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.button(QDialogButtonBox.Ok).setText('Prepare Continuation');buttons.accepted.connect(d.accept);buttons.rejected.connect(d.reject);layout.addWidget(buttons)
         if not d.exec():return
         mode=method.currentData();seconds=tail.value();keep=retain.isChecked();insert=instructions.isChecked();old=list(self.refs);oldprompt=self.prompt.toPlainText();provider=self.provider
