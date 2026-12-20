@@ -90,8 +90,30 @@ QMenu::item:selected {background:#62499b;}
 QSplitter::handle {background:#0a0c14;}
 QSplitter::handle:hover {background:#584879;}
 """
+def dropdown_theme(app):
+    # Qt's native arrow button paints square corners over the rounded field.
+    # Keep one transparent high-resolution chevron for this app session.
+    from PySide6.QtCore import QTemporaryDir
+    if not hasattr(app,'_dropdown_assets'):
+        app._dropdown_assets=QTemporaryDir()
+    folder=app._dropdown_assets
+    if not folder.isValid():return ''
+    path=folder.filePath('chevron.png')
+    icon=QPixmap(48,32)
+    icon.fill(Qt.transparent)
+    painter=QPainter(icon)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor('#c7cbe4'),7,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+    painter.drawPolyline(QPolygonF([QPointF(6,7),QPointF(24,25),QPointF(42,7)]))
+    painter.end()
+    if not icon.save(path):return ''
+    return """
+    QComboBox::drop-down {background:transparent; border:none; width:21px;}
+    QComboBox::down-arrow {image:url("%s"); width:12px; height:8px;}
+    """ % path
+
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.5 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.6 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -199,7 +221,8 @@ def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
     o.qbtn.setMinimumHeight(42)
     o.gen.setText('Generate')
     o.qbtn.setAutoDefault(False)
-    QApplication.instance().setStyleSheet(QApplication.instance().styleSheet()+THEME+DIALOG_THEME)
+    app=QApplication.instance()
+    app.setStyleSheet(app.styleSheet()+THEME+DIALOG_THEME+dropdown_theme(app))
 
 
 # Story Studio workspace

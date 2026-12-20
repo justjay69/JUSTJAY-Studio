@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.9.5",
-  "notes": "Open Creation shows just media files. Studio still finds the matching generation automatically. Use Load Project to open JSON directly.",
+  "version": "0.9.6",
+  "notes": "Dropdowns now have a light arrow inside a continuous rounded border throughout Studio.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "4413776c0659d0d1cb3edd251b6f4b48d197173c4aeeb92ff7834076af9cbe6b",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "3f2b43ccb49d6ba364326857999280557731d7ae5728efc9fd89b294604fbc19",
+    "studio.py": "8fa8349ded8c17eb1798d44308e845a9b5c5ed580a80e04b73caab574f623f77",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "fbeeaa8d0317a8ca50ad1f41c7587d4b7f9e8ecf0acc9a1fc6b26c869e57249a",
+    "studio_updates.py": "9a5252221366e2ec73342124288048fbea157cc0f126574b17c291e9c7fc1a60",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "ae729c20b80650b57b98e3ac980af4d10251d6c6a4ab70e3138b3ae11d0d334f",
+    "workbench.py": "521bd060e7142a2cb1b1de2275de70f4e8a6d358906f1d97bbc738f4e4c03087",
     "workspace.py": "5ffb4c93644f42183ea0a71d164afeb1fd264cd2b220fc5f3a337899ed5b5d37"
   }
 }
