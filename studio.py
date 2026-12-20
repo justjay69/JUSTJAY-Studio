@@ -430,7 +430,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.3 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.4 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -462,20 +462,41 @@ class Window(QMainWindow, KinoviUI):
         for w in (self.kind,self.mode,self.sort):w.currentIndexChanged.connect(self.filter_models)
         self.search.textChanged.connect(self.filter_models)
         self.info=QLabel('Connect your API key to discover models');self.info.setWordWrap(True);l.addWidget(self.info)
-        l.addWidget(section_label('References'));self.list=QListWidget();self.list.setMinimumHeight(75);self.list.setMaximumHeight(115);l.addWidget(self.list);self.list.itemDoubleClicked.connect(lambda _:self.tag())
+        heading=QHBoxLayout()
+        heading.addWidget(section_label('References'))
+        heading.addStretch()
+        l.addLayout(heading)
+        self.list=QListWidget();self.list.setMinimumHeight(75);self.list.setMaximumHeight(115);l.addWidget(self.list);self.list.itemDoubleClicked.connect(lambda _:self.tag())
         self.list.setSelectionMode(QAbstractItemView.ExtendedSelection);self.list.setToolTip("Select references and press Delete to remove them from this generation. Ctrl/Shift selects multiple references.")
         self.reference_delete_shortcut=QShortcut(QKeySequence("Delete"),self.list);self.reference_delete_shortcut.setContext(Qt.WidgetWithChildrenShortcut);self.reference_delete_shortcut.activated.connect(self.remove)
-        self.ref_actions=QWidget();row=QGridLayout(self.ref_actions);row.setContentsMargins(0,0,0,0);l.addWidget(self.ref_actions);self.ref_buttons=[]
-        for i,(label,fn) in enumerate([('Add files',self.add_files),('Add from library',self.add_from_library),('Remove',self.remove),('Relink',self.relink),('Role',self.role),('Insert tag',self.tag),('Preview',self.preview_ref)]):
-            b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b,i//4,i%4);self.ref_buttons.append(b)
-            if label=='Relink':b.setToolTip('Replace selected reference from library or local files; preserves tag and role')
+        self.ref_actions=QWidget()
+        row=QHBoxLayout(self.ref_actions)
+        row.setContentsMargins(0,0,0,0)
+        row.setSpacing(4)
+        heading.addWidget(self.ref_actions)
+        self.ref_buttons={}
+        for label,fn in [('Preview',self.preview_ref),('Insert tag',self.tag),('Role',self.role),
+                         ('Relink',self.relink),('Remove',self.remove),('Cameos',lambda:self.cameos.manage())]:
+            button=QPushButton(label)
+            button.setStyleSheet('padding:4px 6px;'+('color:#ffb3bd;' if label=='Remove' else ''))
+            button.clicked.connect(fn)
+            row.addWidget(button)
+            self.ref_buttons[label]=button
+        self.ref_buttons['Remove'].setToolTip('Detach from this generation. The library file stays saved.')
+        self.ref_buttons['Relink'].setToolTip('Replace this reference and keep its tag and role')
+        self.ref_buttons['Role'].setToolTip('Use as a reference, first frame or last frame')
+        self.ref_hint=QLabel('Select a thumbnail for actions')
+        self.ref_hint.setStyleSheet('color:#b6bdd8')
+        heading.addWidget(self.ref_hint)
+        self.list.itemSelectionChanged.connect(self.sync_reference_actions)
         self.compact_actions=QWidget(); ca=QHBoxLayout(self.compact_actions);ca.setContentsMargins(0,0,0,0);ca.setSpacing(4);l.addWidget(self.compact_actions)
         for label,fn in [('Image',lambda:self.add(QFileDialog.getOpenFileNames(self,'Images',filter='Images (*.png *.jpg *.jpeg *.webp *.heic)')[0])),('Video',lambda:self.add(QFileDialog.getOpenFileNames(self,'Videos',filter='Videos (*.mp4 *.mov *.webm *.mkv)')[0])),('Audio',lambda:self.add(QFileDialog.getOpenFileNames(self,'Audio',filter='Audio (*.wav *.mp3 *.m4a *.ogg *.webm)')[0])),('Library',self.add_from_library)]:
             b=QPushButton('+ '+label);b.clicked.connect(fn);ca.addWidget(b)
-        more=QToolButton();more.setText('Manage ▾');more.setPopupMode(QToolButton.InstantPopup);menu=QMenu(more)
-        for b in self.ref_buttons:
-            a=menu.addAction(b.text());a.triggered.connect(b.click)
-        more.setMenu(menu);ca.addWidget(more);ca.addStretch()
+        files=QPushButton('+ Files')
+        files.setToolTip('Add multiple files of different types')
+        files.clicked.connect(self.add_files)
+        ca.addWidget(files)
+        ca.addStretch()
         self.naming_panel=QWidget();nl=QVBoxLayout(self.naming_panel);nl.setContentsMargins(0,0,0,0);nl.setSpacing(3);l.addWidget(self.naming_panel)
         self.creation_name=QLineEdit();self.creation_name.setPlaceholderText('Creation name (optional — automatic if blank)');nl.addWidget(self.creation_name)
         naming=QHBoxLayout();nl.addLayout(naming);self.date_folders=QCheckBox('Date folders');self.date_folders.setChecked(self.cfg.get('date_folders',True));naming.addWidget(self.date_folders);self.name_template=QLineEdit(self.cfg.get('name_template','{name}'));self.name_template.setToolTip('Use {name}, {model}, {date}. Studio includes the model and adds a unique six-digit number.');naming.addWidget(self.name_template);naming.addWidget(QLabel('Filename template'))
@@ -549,7 +570,7 @@ class Window(QMainWindow, KinoviUI):
         self.reference_preview_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='reference-preview')
         self.reference_preview_pending={};self.reference_preview_cache={}
         self.reference_preview_timer=QTimer(self);self.reference_preview_timer.setInterval(100);self.reference_preview_timer.timeout.connect(self.poll_reference_previews)
-        self.shell=Shell(self,outer,top,tools,split);alpha_ui.install(self);workbench.arrange(self,outer,top,tools,split,left,right,l,r,prompt_header,more,toggle);picker.setup(self,l,mr);self.render_refs()
+        self.shell=Shell(self,outer,top,tools,split);alpha_ui.install(self);workbench.arrange(self,outer,top,tools,split,left,right,l,r,prompt_header,toggle);picker.setup(self,l,mr);self.render_refs()
         self.cameos=workbench.Cameos(self)
         self.cameos.button=QPushButton('Cameos')
         self.cameos.button.clicked.connect(lambda:self.cameos.manage())
@@ -1722,8 +1743,31 @@ class Window(QMainWindow, KinoviUI):
             self.list.setVisible(bool(self.refs))
         else:
             self.list.show()
+        self.sync_reference_actions()
+
+    def selected_reference(self):
+        rows=self.list.selectedIndexes()
+        return rows[0].row() if len(rows)==1 and rows[0].row()<len(self.refs) else -1
+
+    def sync_reference_actions(self):
+        rows=[idx.row() for idx in self.list.selectedIndexes() if idx.row()<len(self.refs)]
+        self.ref_hint.setVisible(bool(self.refs) and not rows)
+        self.ref_actions.setVisible(bool(rows))
+        if not rows:return
+        refs=[self.refs[i] for i in rows]
+        managed=any(ref in self.cameos.auto for ref in refs)
+        actions={'Cameos'} if managed else {'Remove'}
+        if len(rows)==1:
+            kind,_,path=refs[0]
+            if path.is_file():actions.update(('Preview','Insert tag'))
+            if not managed:
+                actions.add('Relink')
+                if kind=='Image':actions.add('Role')
+        for label,button in self.ref_buttons.items():
+            button.setVisible(label in actions)
+
     def relink(self):
-        i=self.list.currentRow()
+        i=self.selected_reference()
         if i<0:return
         if self.refs[i] in self.cameos.auto:return self.cameos.manage()
         k,r,old=self.refs[i]
@@ -1749,16 +1793,20 @@ class Window(QMainWindow, KinoviUI):
             if 0<=i<len(self.refs):self.refs.pop(i)
         self.render_refs();self.invalidate()
     def role(self):
-        i=self.list.currentRow()
+        i=self.selected_reference()
         if i<0:return
         if self.refs[i] in self.cameos.auto:return self.cameos.manage()
-        k,_,p=self.refs[i];v,ok=QInputDialog.getItem(self,'Reference role','Role',['Reference','First frame','Last frame'] if k=='Image' else ['Reference'],editable=False)
-        if ok:self.refs[i]=(k,v,p);self.render_refs();self.invalidate()
+        k,current,p=self.refs[i]
+        if k!='Image':return
+        roles=['Reference','First frame','Last frame']
+        v,ok=QInputDialog.getItem(self,'Reference role','Role',roles,roles.index(current) if current in roles else 0,False)
+        if ok:self.refs[i]=(k,v,p);self.render_refs();self.list.setCurrentRow(i);self.invalidate()
     def tag(self):
-        i=self.list.currentItem()
+        row=self.selected_reference()
+        i=self.list.item(row) if row>=0 else None
         if i:self.prompt.insert_reference(i.text().split(' ')[0])
     def preview_ref(self):
-        i=self.list.currentRow()
+        i=self.selected_reference()
         if i>=0:
             if self.refs[i][2].is_file():self.show_media(self.refs[i][2],sequence=[ref[2] for ref in self.refs])
             else:self.note("Missing reference: use Relink.")
