@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.9.17",
-  "notes": "Add shared images, videos and audio in Story Studio. Use @ in both prompts, expand thumbnails and save reference links with the story. Continuations adjust tag numbers automatically.",
+  "version": "0.9.18",
+  "notes": "Story Studio keeps the timeline and Prepare in Create visible when adding references. The scene panel scrolls independently in smaller windows.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "7f8b7438b464f9f71fa80856cbc224db1b7a02f28a81b6515baa1aee361e24fb",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "f489ed1deb33823899a07c0691b93caa43bd033cfe5065e0fe175c488fb02d71",
+    "studio.py": "4450fff0c6af79f0a0b28d50a450cd12ad34e6d2449811727d72056458bebb36",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "33b7dcaa98ac3724ba4789261a7a020f41344074037ccb788d7cc7bbc56fb2f9",
+    "studio_updates.py": "d5dedce42f1ea6e2b504715d8b175478c7d949b69c5c9a74c1a028e380ded131",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "8680c38a8de3824d328d466e1b57480268395569fda6d14b1b82c972d60f550a",
+    "workbench.py": "88e0bd4b3223e9b4048dac95c26033df083b674cd729725490eef239b230e6f2",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   }
 }

@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.17 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.18 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -384,7 +384,8 @@ class Story(QDialog):
         self.w=w
         self.setWindowTitle('JUSTJAY Studio   /   Story Studio')
         self.setWindowFlags(self.windowFlags()|Qt.WindowMaximizeButtonHint)
-        self.resize(1220,775)
+        area=w.screen().availableGeometry()
+        self.resize(min(1220,area.width()-32),min(775,area.height()-56))
         self.setStyleSheet(DIALOG_THEME+"""
         QDialog QGroupBox {background:#191b2b;border:1px solid #33374d;border-radius:14px;margin:0;padding:8px}
         QLabel {background:transparent;color:#d6d9ef}
@@ -412,7 +413,21 @@ class Story(QDialog):
             group=QGroupBox()
             mid.addWidget(group,weight)
             return QVBoxLayout(group)
-        left=panel(4)
+        # Keep the preview and timeline independent of the editor's content height.
+        sidebar=panel(4)
+        self.scene_scroll=QScrollArea()
+        self.scene_scroll.setFrameShape(QFrame.NoFrame)
+        self.scene_scroll.setWidgetResizable(True)
+        self.scene_scroll.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored)
+        self.scene_scroll.setMinimumWidth(328)
+        self.scene_scroll.setStyleSheet('QScrollArea, QWidget#sceneContent {background:transparent;border:none}')
+        content=QWidget()
+        content.setObjectName('sceneContent')
+        left=QVBoxLayout(content)
+        left.setContentsMargins(0,0,4,0)
+        left.setSpacing(5)
+        self.scene_scroll.setWidget(content)
+        sidebar.addWidget(self.scene_scroll,1)
         headline='font-size:17px;font-weight:700;color:white'
         label(left,'Next scene',headline)
         def section(title,hint):
@@ -424,6 +439,8 @@ class Story(QDialog):
             heading=section(title,hint)
             field=type(w.prompt)()
             field.set_cameos(w.cameos)
+            field.setMinimumHeight(72)
+            field.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored)
             field.setAccessibleName(title)
             field.setAccessibleDescription(hint)
             heading.setBuddy(field)
@@ -436,14 +453,14 @@ class Story(QDialog):
         self.action=editor('Scene Prompt','Describe this scene only. Update it for the next scene.',
                            'What happens next?',3)
         self.build_story_refs(left)
-        self.prepare_btn=button(left,'Prepare in Create  →',self.prepare,True)
+        self.prepare_btn=button(sidebar,'Prepare in Create  →',self.prepare,True)
         center=panel(7)
         title=row(center)
         self.now=label(title,'Preview',headline)
         title.addStretch()
         self.total=label(title,'','color:#81e1c9;font-weight:600')
         self.video=Monitor()
-        self.video.setMinimumSize(280,180)
+        self.video.setMinimumSize(240,110)
         self.video.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Expanding)
         self.stack=QStackedWidget()
         empty=QLabel('Start with a video from your library\nor prepare your first scene in Create.')
@@ -505,7 +522,8 @@ class Story(QDialog):
         bar=row(main)
         label(bar,'Timeline',headline)
         self.status=label(bar,'','color:#b4b8d3')
-        bar.addStretch()
+        self.status.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        bar.setStretchFactor(self.status,1)
         button(bar,'+ Library',self.library)
         button(bar,'+ Files',self.files)
         self.review=button(bar,'Review join',self.join)
@@ -823,6 +841,13 @@ class Story(QDialog):
             pair=(item['kind'],item['id'])
             if not item.get('trashed') and pair not in self.assets:self.assets.append(pair)
         self.refresh_refs()
+        if items:QTimer.singleShot(0,self.reveal_refs)
+
+    def reveal_refs(self):
+        if self.tiles.isVisible():
+            scroll=self.scene_scroll.verticalScrollBar()
+            scroll.setValue(scroll.maximum())
+            self.tiles.horizontalScrollBar().setValue(self.tiles.horizontalScrollBar().maximum())
 
     def references(self):
         available={a['id']:a for a in getattr(self.w.library,'items',[]) if not a.get('trashed')}
