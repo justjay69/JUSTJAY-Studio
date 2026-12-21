@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.18 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.19 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -1450,7 +1450,12 @@ class TrimVideo(QDialog):
         area=w.screen().availableGeometry()
         self.resize(min(940,int(area.width()*.9)),min(690,int(area.height()*.9)))
         layout=QVBoxLayout(self)
-        label(layout,'Choose the range to keep. The original video stays unchanged.')
+        header=row(layout)
+        label(header,'Choose the range to keep. The original stays unchanged.').setWordWrap(True)
+        header.addStretch()
+        self.add_trim=QCheckBox('Add trim to Media Library')
+        self.add_trim.setChecked(True)
+        header.addWidget(self.add_trim)
         self.monitor=Monitor()
         self.monitor.setMinimumSize(260,140)
         layout.addWidget(self.monitor,1)
@@ -1489,9 +1494,11 @@ class TrimVideo(QDialog):
         bottom=row(layout)
         self.length=label(bottom,'')
         bottom.addStretch()
+        self.cover=button(bottom,'Cover',self.cover_menu)
+        self.cover.setToolTip('Save this frame as a PNG or embed it in a new full-length MP4')
         self.preview=button(bottom,'Preview selection',self.preview_range)
         button(bottom,'Cancel',self.reject)
-        self.export=button(bottom,'Save trimmed copy',self.save_copy,True)
+        self.export=button(bottom,'Save trimmed copy…',self.save_copy,True)
         for b in self.findChildren(QPushButton):b.setAutoDefault(False)
         self.update_length()
         self.finished.connect(lambda _:self.player.stop())
@@ -1544,10 +1551,63 @@ class TrimVideo(QDialog):
 
     def save_copy(self):
         self.player.pause()
-        try:folder=self.w.output()
-        except OSError as exc:return QMessageBox.warning(self,'Output folder',str(exc))
-        if self.w.date_folders.isChecked():folder=folder/date.today().isoformat()
+        try:
+            folder=self.w.output()
+            if self.w.date_folders.isChecked():folder=folder/date.today().isoformat()
+            suggested=folder/(st.creation_stem(folder,'Trim_'+self.name,{})+'.mp4')
+        except Exception as exc:return QMessageBox.warning(self,'Output folder',str(exc))
+        name=QFileDialog.getSaveFileName(self,'Save trimmed copy',str(suggested),
+            'MP4 video (*.mp4)',options=QFileDialog.DontConfirmOverwrite)[0]
+        if not name:return
+        target=Path(name if name.lower().endswith('.mp4') else name+'.mp4')
         start,end=self.start.value(),self.end.value()
         self.result_path=run_media_task(self,'Saving trimmed MP4…',
-            lambda:st.trim_copy(self.path,folder,self.name,start,end,self.signature))
-        if self.result_path:self.accept()
+            lambda:st.trim_copy(self.path,target.parent,self.name,start,end,self.signature,target=target))
+        if not self.result_path:return
+        if self.add_trim.isChecked():
+            try:
+                library=self.w.library
+                item=library.add(self.result_path,'Video')
+                if item['category']=='Uncategorized':
+                    item['category']='Generated Media'
+                    library.save()
+            except Exception as exc:
+                QMessageBox.warning(self,'Trim saved',f'Saved {target}\nMedia Library import failed. {exc}')
+        self.accept()
+
+    def cover_menu(self):
+        self.cancel_range()
+        self.player.pause()
+        # Monitor holds the source frame before paintEvent scales it to the window.
+        frame=self.monitor.image.copy()
+        if frame.isNull():
+            return QMessageBox.information(self,'Cover','Wait for a frame to appear, then try again.')
+        menu=QMenu(self)
+        png=menu.addAction(f'Export frame as PNG ({frame.width()} × {frame.height()})…')
+        mp4=menu.addAction('Save full video with cover as MP4…')
+        action=menu.exec(self.cover.mapToGlobal(self.cover.rect().bottomLeft()))
+        menu.deleteLater()
+        if action not in (png,mp4):return
+        image_only=action==png
+        suffix='.png' if image_only else '.mp4'
+        try:
+            folder=self.w.output()
+            if self.w.date_folders.isChecked():folder=folder/date.today().isoformat()
+            folder.mkdir(parents=True,exist_ok=True)
+        except OSError as exc:return QMessageBox.warning(self,'Output folder',str(exc))
+        base=folder/f'{self.name[:100]}_cover_{self.player.position()}ms'
+        target=Path(str(base)+suffix)
+        n=2
+        while target.exists():
+            target=Path(f'{base}_{n:02d}{suffix}')
+            n+=1
+        name=QFileDialog.getSaveFileName(self,'Save cover',str(target),
+            'PNG image (*.png)' if image_only else 'MP4 video (*.mp4)',options=QFileDialog.DontConfirmOverwrite)[0]
+        if not name:return
+        target=Path(name if name.lower().endswith(suffix) else name+suffix)
+        saved=run_media_task(self,'Saving cover…',lambda:st.save_cover(self.path,self.signature,frame,target))
+        if saved:
+            self.w.note('Saved '+str(saved))
+            message='Saved '+str(saved)
+            if not image_only:message+='\nSome players ignore embedded covers. Export a PNG for manual uploads.'
+            QMessageBox.information(self,'Cover saved',message)

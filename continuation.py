@@ -450,7 +450,7 @@ def check_take(source,path):
     motion=100*max(0.,1-error/energy) if energy else 100.
     return Take(a.path,b.path,(a.stamp,b.stamp),edit,similarity,motion,light)
 
-def trim_copy(source,folder,name,start,end,signature):
+def trim_copy(source,folder,name,start,end,signature,*,target=None):
     """Export the requested time range without snapping back to a keyframe."""
     source,folder=Path(source),Path(folder)
     if stamp(source)!=signature:raise ValueError('Video changed. Reopen it before trimming.')
@@ -459,7 +459,8 @@ def trim_copy(source,folder,name,start,end,signature):
         raise ValueError('Choose a valid start and end in the video.')
     folder.mkdir(parents=True,exist_ok=True)
     tmp=folder/('.'+uuid.uuid4().hex+'.part.mp4')
-    target=folder/(creation_stem(folder,'Trim_'+name,{})+'.mp4')
+    if target is None:target=folder/(creation_stem(folder,'Trim_'+name,{})+'.mp4')
+    if target.exists():raise FileExistsError('Choose a different name to keep the existing file.')
     try:
         execute(['-n','-ss',f'{start:.3f}','-i',str(source),'-t',f'{end-start:.3f}',
                  '-map','0:v:0','-map','0:a:0?','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2',
@@ -472,3 +473,27 @@ def trim_copy(source,folder,name,start,end,signature):
         publish_new(tmp,target)
         return target
     finally:tmp.unlink(missing_ok=True)
+
+def save_cover(source,signature,frame,target):
+    """Save a decoded frame or attach it to a new full-length MP4."""
+    from tempfile import TemporaryDirectory
+    source,target=Path(source),Path(target)
+    if target.exists():raise FileExistsError('Choose a different name to keep the existing file.')
+    if frame.isNull():raise ValueError('Wait for a video frame before exporting.')
+    if stamp(source)!=signature:raise ValueError('Source changed. Reopen the video.')
+    with TemporaryDirectory(dir=target.parent) as folder:
+        png=Path(folder)/'frame.png'
+        if not frame.save(str(png),'PNG'):raise OSError('Could not write the cover image.')
+        result=png
+        if target.suffix.lower()=='.mp4':
+            result=Path(folder)/'covered.mp4'
+            execute(['-n','-i',str(source),'-i',str(png),'-map','0:V:0','-map','0:a?',
+                     '-map','1:v:0','-c','copy','-disposition:v:1','attached_pic',
+                     '-movflags','+faststart',str(result)],1800)
+            artwork=execute(['-i',str(result),'-map','0:v:1','-frames:v','1',
+                             '-c:v','copy','-f','image2pipe','pipe:1'])
+            if artwork!=png.read_bytes():raise ValueError('Cover verification failed. Export the PNG instead.')
+        elif target.suffix.lower()!='.png':raise ValueError('Choose PNG or MP4.')
+        if stamp(source)!=signature:raise ValueError('Source changed during export.')
+        publish_new(result,target)
+    return target

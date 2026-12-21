@@ -36,8 +36,22 @@ if __name__=='__main__':
         d.preview_range()
         QTest.qWait(1400)
         assert not d.player.isPlaying() and 1480<=d.player.position()<1700,d.player.position()
-        d.save_copy()
+        with patch.object(s.QFileDialog,'getSaveFileName',return_value=('','')):
+            d.save_copy()
+        assert d.result_path is None and d.isVisible()
+        def pick(parent,title,path,*a,**kw):
+            assert Path(path).parent==w.output()/date.today().isoformat()
+            return str(Path(path).parent/'My cut'),''
+        with patch.object(s.QFileDialog,'getSaveFileName',pick):d.save_copy()
         out=d.result_path
+        assert out.name=='My cut.mp4'
+        assert any(a['category']=='Generated Media' and w.library.path(a).read_bytes()==out.read_bytes() for a in w.library.items)
+        count=len(w.library.items)
+        d.add_trim.setChecked(False)
+        d.end.setValue(1.2)
+        with patch.object(s.QFileDialog,'getSaveFileName',return_value=(str(Path(tmp)/'outside.mp4'),'')):
+            d.save_copy()
+        assert (Path(tmp)/'outside.mp4').is_file() and len(w.library.items)==count
         assert out.parent==w.output()/date.today().isoformat()
         length,video,sound=st.probe(out)
         assert video and sound and abs(length-1)<.06
