@@ -448,7 +448,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.14 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.15 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -555,6 +555,11 @@ class Window(QMainWindow, KinoviUI):
         preview_header=QHBoxLayout();r.addLayout(preview_header)
         self.filename=QLabel('No output yet');self.filename.setWordWrap(True);preview_header.addWidget(self.filename,1)
         self.preview_status=QLabel('');self.preview_status.setStyleSheet('color:#b8a4ff;');self.preview_status.setCursor(Qt.ArrowCursor);preview_header.addWidget(self.preview_status)
+        self.trim_view=QPushButton('Trim')
+        self.trim_view.setToolTip('Cut the start or end and save a new MP4')
+        self.trim_view.clicked.connect(self.trim_video)
+        self.trim_view.hide()
+        preview_header.addWidget(self.trim_view)
         self.clear_view=QPushButton('Clear preview')
         self.clear_view.setToolTip('Unload this preview and keep the file')
         self.clear_view.clicked.connect(self.clear_preview)
@@ -2189,6 +2194,7 @@ class Window(QMainWindow, KinoviUI):
         self.clock.setText('0:00 / 0:00')
         self.clear_view.setEnabled(True)
         self.preview_identity=self.file_identity(self.last)
+        self.trim_view.setVisible(bool(self.preview_identity) and media_kind(self.last)=="Video")
         if self.preview_identity is None:
             self.original=QPixmap()
             self.picture.setText('File missing or unavailable')
@@ -2265,7 +2271,25 @@ class Window(QMainWindow, KinoviUI):
         except OSError:pass
         return None
 
+    def trim_video(self):
+        path=getattr(self,'last',None)
+        if not path or not self.preview_identity or self.file_identity(path)!=self.preview_identity:
+            return QMessageBox.warning(self,'Trim video','Reopen the source video before trimming.')
+        self.player.pause()
+        try:
+            dialog=workbench.TrimVideo(self,path)
+        except Exception as error:
+            return QMessageBox.warning(self,'Trim video',str(error))
+        dialog.exec()
+        target=dialog.result_path
+        dialog.deleteLater()
+        if target:
+            self.note('Trimmed copy saved: '+str(target))
+            if getattr(self,'last',None)==path:
+                self.show_media(target,sequence=[target,path,*self.review_paths])
+
     def clear_preview(self):
+        self.trim_view.hide()
         self.set_review([], -1)
         if hasattr(self,'last'):del self.last
         self.preview_identity=None

@@ -449,3 +449,26 @@ def check_take(source,path):
             energy+=mean(dx)+mean(dy)
     motion=100*max(0.,1-error/energy) if energy else 100.
     return Take(a.path,b.path,(a.stamp,b.stamp),edit,similarity,motion,light)
+
+def trim_copy(source,folder,name,start,end,signature):
+    """Export the requested time range without snapping back to a keyframe."""
+    source,folder=Path(source),Path(folder)
+    if stamp(source)!=signature:raise ValueError('Video changed. Reopen it before trimming.')
+    duration,video,sound=probe(source)
+    if not video or not 0<=start<end<=duration+.01:
+        raise ValueError('Choose a valid start and end in the video.')
+    folder.mkdir(parents=True,exist_ok=True)
+    tmp=folder/('.'+uuid.uuid4().hex+'.part.mp4')
+    target=folder/(creation_stem(folder,'Trim_'+name,{})+'.mp4')
+    try:
+        execute(['-n','-ss',f'{start:.3f}','-i',str(source),'-t',f'{end-start:.3f}',
+                 '-map','0:v:0','-map','0:a:0?','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2',
+                 '-c:v','libx264','-preset','fast','-crf','16','-pix_fmt','yuv420p',
+                 '-c:a','aac','-b:a','192k','-movflags','+faststart',str(tmp)],1800)
+        length,has_video,has_audio=probe(tmp)
+        if not has_video or (sound and not has_audio) or abs(length-(end-start))>.15:
+            raise ValueError('Could not verify the trimmed clip. Check the selected range.')
+        if stamp(source)!=signature:raise ValueError('Source changed during export.')
+        publish_new(tmp,target)
+        return target
+    finally:tmp.unlink(missing_ok=True)

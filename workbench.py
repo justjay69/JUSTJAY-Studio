@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.14 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.15 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -351,6 +351,19 @@ def open_story(w,send=False):
         page.add([p])
     page.exec()
 
+def run_media_task(parent,message,fn):
+    class Wait(QDialog):
+        def reject(self):pass
+    box=Wait(parent);box.setWindowTitle(parent.windowTitle())
+    col=QVBoxLayout(box);label(col,message)
+    bar=QProgressBar();bar.setRange(0,0);bar.setMinimumWidth(340);col.addWidget(bar)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result=pool.submit(fn)
+        clock=QTimer(box);clock.timeout.connect(lambda:box.accept() if result.done() else None)
+        clock.start(60);box.exec();clock.stop();box.deleteLater()
+        try:return result.result()
+        except Exception as exc:QMessageBox.warning(parent,parent.windowTitle(),str(exc))
+
 class Story(QDialog):
     def __init__(self,w):
         super().__init__(w)
@@ -487,17 +500,7 @@ class Story(QDialog):
         self.draw()
 
     def run(self,message,fn):
-        class Wait(QDialog):
-            def reject(self):pass
-        box=Wait(self);box.setWindowTitle('Story Studio')
-        col=QVBoxLayout(box);label(col,message)
-        bar=QProgressBar();bar.setRange(0,0);bar.setMinimumWidth(340);col.addWidget(bar)
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            result=pool.submit(fn)
-            clock=QTimer(box);clock.timeout.connect(lambda:box.accept() if result.done() else None)
-            clock.start(60);box.exec();clock.stop();box.deleteLater()
-            try:return result.result()
-            except Exception as exc:QMessageBox.warning(self,'Story Studio',str(exc))
+        return run_media_task(self,message,fn)
 
     def update_clock(self,*_):
         def stamp(ms):
@@ -1197,3 +1200,120 @@ class Cameos:
         if confirm:actions.button(QDialogButtonBox.Ok).setText('Use these references')
         actions.accepted.connect(d.accept);actions.rejected.connect(d.reject);col.addWidget(actions)
         return d.exec()==QDialog.Accepted
+
+class TrimVideo(QDialog):
+    def __init__(self,w,path):
+        super().__init__(w)
+        self.w=w
+        self.path=path
+        self.signature=st.stamp(path)
+        self.name=Path(w.preview_filename(path)).stem
+        self.result_path=None
+        duration,video,_=st.probe(path)
+        if not video or duration<=0:raise ValueError('Cannot read this video.')
+        self.setWindowTitle('JUSTJAY Studio   /   Trim video')
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint,True)
+        area=w.screen().availableGeometry()
+        self.resize(min(940,int(area.width()*.9)),min(690,int(area.height()*.9)))
+        layout=QVBoxLayout(self)
+        label(layout,'Choose the range to keep. The original video stays unchanged.')
+        self.monitor=Monitor()
+        self.monitor.setMinimumSize(260,140)
+        layout.addWidget(self.monitor,1)
+        self.player=QMediaPlayer(self)
+        self.sound=QAudioOutput(self)
+        self.sound.setVolume(w.audio.volume())
+        self.sound.setMuted(w.audio.isMuted())
+        self.player.setAudioOutput(self.sound)
+        self.player.setVideoSink(self.monitor.sink)
+        timeline=row(layout)
+        self.seek=PlaybackSlider(self.player)
+        timeline.addWidget(self.seek,1)
+        self.clock=label(timeline,'0.000 s')
+        self.player.durationChanged.connect(lambda ms:self.seek.setRange(0,ms))
+        self.player.positionChanged.connect(self.position)
+        self.range_play=False
+        self.seek.sliderPressed.connect(self.cancel_range)
+        controls=row(layout)
+        button(controls,'Play / pause',self.toggle)
+        def time_box(title,value):
+            spin=QDoubleSpinBox()
+            spin.setDecimals(3)
+            spin.setRange(0,duration)
+            spin.setSingleStep(.05)
+            spin.setSuffix(' s')
+            spin.setValue(value)
+            spin.setKeyboardTracking(False)
+            spin.setAccessibleName(title)
+            button(controls,title,lambda:self.mark(spin))
+            controls.addWidget(spin)
+            spin.valueChanged.connect(self.adjust)
+            return spin
+        self.start=time_box('Set start',0)
+        self.end=time_box('Set end',duration)
+        button(controls,'Reset',self.reset)
+        bottom=row(layout)
+        self.length=label(bottom,'')
+        bottom.addStretch()
+        self.preview=button(bottom,'Preview selection',self.preview_range)
+        button(bottom,'Cancel',self.reject)
+        self.export=button(bottom,'Save trimmed copy',self.save_copy,True)
+        for b in self.findChildren(QPushButton):b.setAutoDefault(False)
+        self.update_length()
+        self.finished.connect(lambda _:self.player.stop())
+        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        self.player.play()
+        self.player.pause()
+        if 0<w.player.position()<duration*1000:self.player.setPosition(w.player.position())
+
+    def cancel_range(self):
+        self.range_play=False
+
+    def position(self,ms):
+        self.clock.setText(f'{ms/1000:.3f} s')
+        self.seek.follow(ms)
+        if self.range_play and ms>=round(self.end.value()*1000):
+            self.range_play=False
+            self.player.pause()
+
+    def toggle(self):
+        if self.player.isPlaying():self.player.pause()
+        else:self.player.play()
+
+    def mark(self,spin):
+        self.range_play=False
+        self.player.pause()
+        spin.setValue(self.player.position()/1000)
+
+    def adjust(self,value):
+        self.range_play=False
+        self.player.pause()
+        self.player.setPosition(round(value*1000))
+        self.update_length()
+
+    def reset(self):
+        self.end.setValue(self.end.maximum())
+        self.start.setValue(0)
+        self.adjust(0)
+
+    def update_length(self):
+        seconds=self.end.value()-self.start.value()
+        self.length.setText(f'Keep {seconds:.3f} s' if seconds>0 else 'End must follow start')
+        self.preview.setEnabled(seconds>0)
+        self.export.setEnabled(seconds>0 and (self.start.value()>0 or self.end.value()<self.end.maximum()))
+
+    def preview_range(self):
+        self.player.pause()
+        self.player.setPosition(round(self.start.value()*1000))
+        self.range_play=True
+        self.player.play()
+
+    def save_copy(self):
+        self.player.pause()
+        try:folder=self.w.output()
+        except OSError as exc:return QMessageBox.warning(self,'Output folder',str(exc))
+        if self.w.date_folders.isChecked():folder=folder/date.today().isoformat()
+        start,end=self.start.value(),self.end.value()
+        self.result_path=run_media_task(self,'Saving trimmed MP4…',
+            lambda:st.trim_copy(self.path,folder,self.name,start,end,self.signature))
+        if self.result_path:self.accept()
