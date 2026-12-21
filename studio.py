@@ -448,7 +448,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.13 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.14 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -506,6 +506,10 @@ class Window(QMainWindow, KinoviUI):
         self.ref_hint=QLabel('Select a thumbnail for actions')
         self.ref_hint.setStyleSheet('color:#b6bdd8')
         heading.addWidget(self.ref_hint)
+        self.expand_refs_button=QPushButton('Expand')
+        self.expand_refs_button.setToolTip('Manage references in a larger grid')
+        self.expand_refs_button.clicked.connect(self.expand_references)
+        heading.addWidget(self.expand_refs_button)
         self.list.itemSelectionChanged.connect(self.sync_reference_actions)
         self.compact_actions=QWidget(); ca=QHBoxLayout(self.compact_actions);ca.setContentsMargins(0,0,0,0);ca.setSpacing(4);l.addWidget(self.compact_actions)
         for label,fn in [('Image',lambda:self.add(QFileDialog.getOpenFileNames(self,'Images',filter='Images (*.png *.jpg *.jpeg *.webp *.heic)')[0])),('Video',lambda:self.add(QFileDialog.getOpenFileNames(self,'Videos',filter='Videos (*.mp4 *.mov *.webm *.mkv)')[0])),('Audio',lambda:self.add(QFileDialog.getOpenFileNames(self,'Audio',filter='Audio (*.wav *.mp3 *.m4a *.ogg *.webm)')[0])),('Library',self.add_from_library)]:
@@ -1696,6 +1700,101 @@ class Window(QMainWindow, KinoviUI):
                 if k=="Image" and p.stat().st_size>10000000:self.note("Oversized image archived; upload copy will be optimized during validation.")
             except Exception as e:self.note(e)
         self.render_refs();self.invalidate()
+    def expand_references(self):
+        dialog=QDialog(self)
+        dialog.setWindowTitle('JUSTJAY Studio   /   References')
+        dialog.setWindowFlag(Qt.WindowMaximizeButtonHint,True)
+        area=self.screen().availableGeometry()
+        dialog.resize(min(1100,int(area.width()*.9)),min(760,int(area.height()*.85)))
+        layout=QVBoxLayout(dialog)
+        top=workbench.row(layout)
+        summary=workbench.label(top,'','font-weight:bold;font-size:16px')
+        top.addStretch()
+        workbench.label(top,'Thumbnails')
+        sizes=QComboBox()
+        for name,width in [('Small',128),('Medium',184),('Large',256),('Extra large',352)]:
+            sizes.addItem(name,width)
+        sizes.setCurrentIndex(max(0,sizes.findData(self.cfg.get('refs_thumb_width',184))))
+        top.addWidget(sizes)
+        workbench.button(top,'+ Files',self.add_files)
+        workbench.button(top,'+ Library',self.add_from_library)
+
+        # Share the compact strip's model and selection so tags, pending media
+        # thumbnails and multi-select actions always refer to the same rows.
+        grid=QListView()
+        grid.setModel(self.list.model())
+        grid.setSelectionModel(self.list.selectionModel())
+        grid.setViewMode(QListView.IconMode)
+        grid.setMovement(QListView.Static)
+        grid.setResizeMode(QListView.Adjust)
+        grid.setWrapping(True)
+        grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        grid.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        grid.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        grid.setStyleSheet('QListView {background:#141928;border:1px solid #535c80;border-radius:10px;padding:6px} QListView::item {background:#22293d;border:1px solid #3b4560;border-radius:8px;padding:5px;color:#eef0ff} QListView::item:hover {border-color:#9586d7} QListView::item:selected {background:#493877;border-color:#c6acff}')
+        layout.addWidget(grid,1)
+        detail=workbench.label(layout,'')
+        detail.setMinimumWidth(0)
+        detail.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        bottom=workbench.row(layout)
+        actions={}
+        def act(name):
+            if name in ('Preview','Insert tag'):dialog.accept()
+            self.ref_buttons[name].click()
+        for name in self.ref_buttons:
+            actions[name]=workbench.button(bottom,name,lambda n=name:act(n))
+        bottom.addStretch()
+        workbench.button(bottom,'Done',dialog.accept,True)
+        grid.doubleClicked.connect(lambda _:act('Insert tag'))
+        delete=QShortcut(QKeySequence('Delete'),grid)
+        delete.activated.connect(self.remove)
+        def refresh():
+            rows=grid.selectedIndexes()
+            summary.setText(f'References ({len(self.refs)})')
+            for name,b in actions.items():
+                b.setVisible(bool(rows) and not self.ref_buttons[name].isHidden())
+            if len(rows)==1:
+                item=self.list.item(rows[0].row())
+                detail.setText((item.toolTip() or item.text()).split('\n',1)[0])
+            elif rows:detail.setText(f'{len(rows)} selected')
+            else:detail.setText('Select a reference for actions. Ctrl or Shift selects multiple.' if self.refs else 'Add files or choose references from your media library.')
+        def resize_tiles():
+            width=sizes.currentData()
+            height=round(width*.72)
+            grid.setIconSize(QSize(width,height))
+            grid.setGridSize(QSize(width+32,height+grid.fontMetrics().height()+36))
+            grid.doItemsLayout()
+            grid.scrollTo(grid.currentIndex())
+        sizes.currentIndexChanged.connect(resize_tiles)
+        resize_tiles()
+        self.expanded_refs_refresh=refresh
+        try:
+            for i,(kind,_,path) in enumerate(self.refs):
+                self.reference_icon(self.list.item(i),path,kind)
+            refresh()
+            dialog.exec()
+        finally:
+            self.expanded_refs_refresh=None
+            for i,(kind,_,path) in enumerate(self.refs):
+                if kind in ('Video','Audio') and path.is_file():
+                    self.reference_media_icon(self.list.item(i),path,kind)
+            self.list.scrollTo(self.list.currentIndex())
+            self.cfg['refs_thumb_width']=sizes.currentData()
+            dialog.deleteLater()
+            save(self.cfg)
+
+    def reference_icon(self,item,p,kind):
+        if not p.is_file():return
+        if kind=='Image':
+            reader=QImageReader(str(p))
+            size=reader.size()
+            bound=QSize(352,254) if getattr(self,'expanded_refs_refresh',None) else QSize(136,84)
+            if size.isValid():reader.setScaledSize(size.scaled(bound,Qt.KeepAspectRatio))
+            img=reader.read()
+            if not img.isNull():item.setIcon(QIcon(QPixmap.fromImage(img)))
+        elif kind in ('Video','Audio'):
+            self.reference_media_icon(item,p,kind)
+
     def reference_media_icon(self,item,p,kind):
         # Keep generation duration untouched: this is the reference file's metadata only.
         try:key=reference_key(p)+(kind,)
@@ -1705,13 +1804,13 @@ class Window(QMainWindow, KinoviUI):
         reading='\nReading '+kind.lower()+' duration…'
         if key not in self.reference_preview_cache:
             item.setIcon(self.style().standardIcon(fallback))
-            item.setToolTip(item.toolTip()+reading)
+            item.setToolTip(item.toolTip().split(reading)[0]+reading)
             if key not in self.reference_preview_pending:
                 self.reference_preview_pending[key]=self.reference_preview_pool.submit(read_audio_reference if kind=='Audio' else read_video_reference,key)
             if not self.reference_preview_timer.isActive():self.reference_preview_timer.start()
             return
         data,duration=self.reference_preview_cache[key]
-        size=self.list.iconSize();pix=QPixmap(size);pix.fill(QColor('#202331'))
+        size=QSize(352,254) if getattr(self,'expanded_refs_refresh',None) else self.list.iconSize();pix=QPixmap(size);pix.fill(QColor('#202331'))
         img=QPixmap();img.loadFromData(data)
         if img.isNull():img=self.style().standardIcon(fallback).pixmap(size)
         img=img.scaled(size,Qt.KeepAspectRatio,Qt.SmoothTransformation)
@@ -1747,13 +1846,8 @@ class Window(QMainWindow, KinoviUI):
                 entries.append((tag,role,p))
                 if getattr(getattr(self,'shell',None),'modern',False):
                     item=self.list.item(self.list.count()-1)
-                    if k=='Image':
-                        reader=QImageReader(str(p));size=reader.size()
-                        if size.isValid():reader.setScaledSize(size.scaled(QSize(136,84),Qt.KeepAspectRatio))
-                        img=reader.read()
-                        if not img.isNull():item.setIcon(QIcon(QPixmap.fromImage(img)))
                     item.setToolTip(item.text()+'\n'+str(p));item.setText(tag+' · '+role)
-                    if k in ('Video','Audio'):self.reference_media_icon(item,p,k)
+                    self.reference_icon(item,p,k)
             else:
                 item=self.list.item(self.list.count()-1);item.setText(item.text()+'  |  MISSING');item.setForeground(QColor('#ff7777'));item.setToolTip(str(p))
         # Cancel queued work for references that were removed before decoding started.
@@ -1776,7 +1870,10 @@ class Window(QMainWindow, KinoviUI):
         rows=[idx.row() for idx in self.list.selectedIndexes() if idx.row()<len(self.refs)]
         self.ref_hint.setVisible(bool(self.refs) and not rows)
         self.ref_actions.setVisible(bool(rows))
-        if not rows:return
+        refresh=getattr(self,'expanded_refs_refresh',None)
+        if not rows:
+            if refresh:refresh()
+            return
         refs=[self.refs[i] for i in rows]
         managed=any(ref in self.cameos.auto for ref in refs)
         actions={'Cameos'} if managed else {'Remove'}
@@ -1788,6 +1885,7 @@ class Window(QMainWindow, KinoviUI):
                 if kind=='Image':actions.add('Role')
         for label,button in self.ref_buttons.items():
             button.setVisible(label in actions)
+        if refresh:refresh()
 
     def relink(self):
         i=self.selected_reference()

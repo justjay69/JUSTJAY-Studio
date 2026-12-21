@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.9.13",
-  "notes": "Story Studio now shows elapsed and total time, volume, mute, loop, playback speed and fullscreen for scenes and assembled previews.",
+  "version": "0.9.14",
+  "notes": "Expand References into a resizable grid with four remembered thumbnail sizes, multi-selection and quick actions.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "963a62aceb55ea5bad7d5ef0d52982724592903f584267b3200b3444caf69a50",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "1d419477c38f5aabf558a4efd88c63d18f9e98eefca409aed0bb38f008332c0f",
+    "studio.py": "f2a2a127383bb48943ea755e8a6758fa30665d05bdddd06cc781cd55f9a63586",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "51fd6e2a8c60da06e5d450d3fbc5c25bab9774e8aeb9f16f6b16b58755346430",
+    "studio_updates.py": "073cf93c01896d7c240686e95df1996313a39361d3c684805db3e7b2cc042de3",
     "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "a2fdd2e2e7c36bb298d5717dad32bd9e87d71b4dc278c213f919b8ca8cb02f4f",
+    "workbench.py": "dd00a90fa5172dbe33b528714848a0d6161e5f106b0b4196684f3ad766ede15f",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   }
 }
