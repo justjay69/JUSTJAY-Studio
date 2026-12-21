@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.20 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.21 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -239,15 +239,17 @@ from PySide6.QtMultimedia import QVideoSink
 from PySide6.QtGui import QPainter,QColor
 
 class PlaybackSlider(QSlider):
-    """Click the track to play from there. Keep Qt's normal handle drag."""
-    def __init__(self,player):
+    """Optionally start playback on track clicks. Handle drags always seek."""
+    def __init__(self,player,*,play_on_click=True):
+        self.play_on_click=play_on_click
         super().__init__(Qt.Horizontal)
         self.player=player
         self.track_press=False
         self.setRange(0,player.duration())
         self.setValue(player.position())
         self.sliderMoved.connect(player.setPosition)
-        self.setToolTip('Click to play from here or drag the playhead to seek.')
+        self.setToolTip('Click to play from here or drag the playhead to seek.'
+                        if play_on_click else 'Click or drag to seek. Paused video stays paused.')
 
     def follow(self,position):
         if not self.isSliderDown():self.setValue(position)
@@ -287,7 +289,7 @@ class PlaybackSlider(QSlider):
         self.track_press=False
         self.seek_at(event)
         self.setSliderDown(False)
-        if self.maximum()>0 and self.player.isSeekable():
+        if self.play_on_click and self.maximum()>0 and self.player.isSeekable():
             self.player.play()
 
 
@@ -1466,7 +1468,7 @@ class TrimVideo(QDialog):
         self.player.setAudioOutput(self.sound)
         self.player.setVideoSink(self.monitor.sink)
         timeline=row(layout)
-        self.seek=PlaybackSlider(self.player)
+        self.seek=PlaybackSlider(self.player,play_on_click=False)
         timeline.addWidget(self.seek,1)
         self.clock=label(timeline,'0.000 s')
         self.player.durationChanged.connect(lambda ms:self.seek.setRange(0,ms))
@@ -1474,7 +1476,7 @@ class TrimVideo(QDialog):
         self.range_play=False
         self.seek.sliderPressed.connect(self.cancel_range)
         controls=row(layout)
-        button(controls,'Play / pause',self.toggle)
+        button(controls,'Play / Pause',self.toggle)
         def time_box(title,value):
             spin=QDoubleSpinBox()
             spin.setDecimals(3)

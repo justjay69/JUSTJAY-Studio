@@ -7,6 +7,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import studio as s,continuation as st,workspace
 from thumbnails import VideoThumbnails
 from PySide6.QtTest import QTest
+from PySide6.QtCore import QPoint, Qt
 
 def stream(path,which):
     return st.execute(['-i',str(path),'-map',which,'-c','copy','-f','data','pipe:1'])
@@ -26,6 +27,33 @@ if __name__=='__main__':
         d=s.workbench.TrimVideo(w,src)
         d.show()
         QTest.qWait(500)
+        assert any(b.text()=='Play / Pause' for b in d.findChildren(s.QPushButton))
+        bar=d.seek
+        def seek(fraction):
+            QTest.mouseClick(bar,Qt.LeftButton,pos=QPoint(int(bar.width()*fraction),bar.height()//2))
+        d.player.play()
+        QTest.qWait(100)
+        seek(.25)
+        QTest.qWait(180)
+        assert d.player.isPlaying() and 540<d.player.position()<1100
+        d.toggle()
+        seek(.5)
+        QTest.qWait(250)
+        paused=d.player.position()
+        still=d.monitor.image.copy()
+        QTest.qWait(180)
+        assert not d.player.isPlaying() and abs(paused-1000)<50
+        assert d.player.position()==paused and d.monitor.image==still
+        QTest.mousePress(bar,Qt.LeftButton,pos=bar.rect().center())
+        dest=QPoint(bar.width()*3//4,bar.height()//2)
+        QTest.mouseMove(bar,dest)
+        QTest.mouseRelease(bar,Qt.LeftButton,pos=dest)
+        QTest.qWait(250)
+        assert not d.player.isPlaying() and abs(d.player.position()-1500)<60
+        assert d.monitor.image!=still
+        d.cover.click()
+        assert d.cover_frame==d.monitor.image
+        d.clear_cover_btn.click()
         d.start.setValue(.8)
         QTest.qWait(350)
         frame=d.monitor.image.copy()

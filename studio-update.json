@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.9.20",
-  "notes": "Set Cover in Trim, then save once to embed the selected frame in your trimmed or full-length MP4. Export PNG works independently.",
+  "version": "0.9.21",
+  "notes": "Trim video: Click or drag to seek while staying paused for cover selection. During playback, seeking keeps the video playing. Updated the Play / Pause label.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "bfe612c1aa202f1710fa447098b0297e9bf84aa2ed9a6c6ec2a585459a362167",
+    "studio.py": "5db0ee88b4fc5e72db359694d3b0952aaa3ade52eebacaad64ed03c3b4271d6e",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "6f6d01fd5d871cff9c5ae02bb2117c6ff9060dc8a9e513f3822e75979b9cc03f",
+    "studio_updates.py": "ef50737deee91fe9698a8703196e1ca4fc93cad4c4e3a90d2aaf51e7be0eb320",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "f2f9f5ad4246fe0a26269c6e5b56efe0dcb47ca73f2d59d390dbbac19366c5c2",
+    "workbench.py": "16f93d3eededc10923407755e5fe5b881fa3e03e67000eca896f4842b0f5a968",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   }
 }
