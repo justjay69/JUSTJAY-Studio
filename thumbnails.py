@@ -17,9 +17,18 @@ class VideoThumbnails(QObject):
         self.sink.videoFrameChanged.connect(self.frame)
         self.player.errorOccurred.connect(lambda *_: self.finish(False) if self.active else None)
         self.timeout=QTimer(self); self.timeout.setSingleShot(True); self.timeout.timeout.connect(lambda:self.finish(False))
-    def key(self, path):
+    @staticmethod
+    def key(path):
         p=Path(path); s=p.stat()
         return hashlib.sha256(f'{p.resolve()}|{s.st_size}|{s.st_mtime_ns}'.encode()).hexdigest()
+    @classmethod
+    def cache_cover(cls,root,path,image,duration):
+        root.mkdir(parents=True,exist_ok=True)
+        key=cls.key(path)
+        tile=image.scaled(520,400,Qt.KeepAspectRatio,Qt.SmoothTransformation)
+        if not tile.save(str(root/(key+'.jpg')),'JPG',90):raise OSError('Cover thumbnail save failed')
+        (root/(key+'.json')).write_text(json.dumps({'duration':duration}))
+
     def cached(self,path):
         try:
             k=self.key(path); p=self.root/(k+'.jpg'); m=self.root/(k+'.json')

@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.9.19 Alpha · AI Creative Workspace for Windows**
+**v0.9.20 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -14,13 +14,13 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. Each provider uses its own API key and account.
 
-## Video covers in v0.9.19 Alpha
+## Video covers in v0.9.20 Alpha
 
-Open **Trim** in Output preview. Find the frame you want and click **Cover** to pause. Export the displayed frame as a full-resolution PNG, or save a new full-length MP4 with that frame embedded as cover art. The MP4 option copies the main video and audio without re-encoding and ignores trim marks. For a shorter video, save a trimmed copy first and open that copy. Some players and platforms choose their own thumbnail. Use the PNG for manual cover uploads.
+In **Trim**, find a frame and click **Set Cover**. The thumbnail stays selected as you scrub or change the range, even when you trim that frame out. **Save trimmed copy** embeds the cover in the new MP4. Leave the range unchanged to save the full video with cover art without re-encoding. **Export frame PNG** works independently and exports the selected cover if set. Replace or clear the cover to pick another frame. Some players and platforms choose their own thumbnail. Use the PNG for manual cover uploads.
 
 ## Trim video in v0.9.15 Alpha
 
-Open a video in Output preview and click Trim. Pause at the first moment to keep and click Set start. Set end marks where to stop. Fine-tune the times in seconds and use Preview selection before saving. **Save trimmed copy** opens a file picker in your usual output folder, respecting date folders. Choose the name and location for the new MP4. Leave **Add trim to Media Library** checked to add it to Generated Media, or clear it for a file-only export. The original stays intact.
+Open a video in Output preview and click Trim. Pause at the first moment to keep and click Set start. Set end marks where to stop. Fine-tune the times in seconds and use Preview selection before saving. **Save trimmed copy** opens a file picker in your usual output folder, respecting date folders. Choose the name and location for the new MP4. Leave **Add copy to Media Library** checked to add it to Generated Media, or clear it for a file-only export. The original stays intact.
 
 ## Expanded references in v0.9.14 Alpha
 

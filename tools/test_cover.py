@@ -4,7 +4,8 @@ from pathlib import Path
 from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-import studio as s,continuation as st
+import studio as s,continuation as st,workspace
+from thumbnails import VideoThumbnails
 from PySide6.QtTest import QTest
 
 def stream(path,which):
@@ -14,6 +15,7 @@ if __name__=='__main__':
     app=s.QApplication([])
     with tempfile.TemporaryDirectory() as tmp,patch.object(s,'ROOT',Path(tmp)),patch.object(s,'load',return_value={}),patch.object(s,'save'),patch.object(s.keyring,'get_password',return_value=''):
         root=Path(tmp)
+        workspace.NUMBER_DB=root/'names.db'
         w=s.Window()
         src=root/'clip.mp4'
         st.execute(['-f','lavfi','-i','testsrc2=s=360x640:d=2:r=25','-f','lavfi','-i','sine=duration=2',
@@ -30,16 +32,33 @@ if __name__=='__main__':
         assert frame.size()==s.QSize(360,640)
         png=root/'still.png'
         mp4=root/'copy.mp4'
-        for index,target in enumerate([png,mp4]):
-            def choose():
-                menu=app.activePopupWidget()
-                menu.setActiveAction(menu.actions()[index])
-                QTest.keyClick(menu,s.Qt.Key_Return)
-            s.QTimer.singleShot(50,choose)
+        def save(btn,target):
             with patch.object(s.QFileDialog,'getSaveFileName',return_value=(str(target),'')),patch.object(s.QMessageBox,'information'),patch.object(s.QMessageBox,'warning') as warn:
-                d.cover.click()
+                btn.click()
                 assert target.exists(),warn.call_args
                 assert not d.player.isPlaying()
+        save(d.png,png)
+        assert d.cover_frame is None
+        d.cover.click()
+        d.clear_cover_btn.click()
+        assert d.cover_frame is None
+        d.cover.click()
+        d.start.setValue(1.2)
+        QTest.qWait(300)
+        assert d.monitor.image!=frame and d.cover_frame==frame
+        save(d.png,root/'selected.png')
+        assert (root/'selected.png').read_bytes()==png.read_bytes()
+        cut=root/'cut.mp4'
+        save(d.export,cut)
+        assert stream(cut,'0:v:1')==png.read_bytes()
+        assert abs(st.probe(cut)[0]-.8)<.08 and st.probe(cut)[2]
+        library_path=w.library.path(w.library.items[-1])
+        assert library_path.read_bytes()==cut.read_bytes()
+        cached=w.library.root/'Thumbnails'/(VideoThumbnails.key(library_path)+'.jpg')
+        assert cached.is_file()
+        d.reset()
+        assert d.export.isEnabled() and d.cover_frame==frame
+        save(d.export,mp4)
         assert s.workbench.QImage(str(png)).convertToFormat(frame.format())==frame
         assert stream(mp4,'0:v:1')==png.read_bytes()
         for key in ('0:v:0','0:a:0'):assert stream(src,key)==stream(mp4,key)

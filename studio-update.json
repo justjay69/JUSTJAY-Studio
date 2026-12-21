@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "version": "0.9.19",
-  "notes": "Trim now lets you choose a filename and folder and optionally add the result to Media Library. Use Cover to export a PNG or save a full-length MP4 with embedded cover art.",
+  "version": "0.9.20",
+  "notes": "Set Cover in Trim, then save once to embed the selected frame in your trimmed or full-length MP4. Export PNG works independently.",
   "files": {
     "alpha_ui.py": "b3deffd8904889291894471f3d30514a5965e1875341363cad0b8bf8f9670588",
-    "continuation.py": "9cb0aafb3667276032311e29d5589a207ce922488bb91399b47e42eb6d1a73d5",
+    "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
     "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
@@ -16,13 +16,13 @@
     "picker.py": "5814020af2f12eb32ea10ef4d2c89d93b1a3468268765fcf02adb0a421639fbb",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "40ef20d75855be48920da5add296dff41caa03c15d3d1c0469f9f3b07e592953",
+    "studio.py": "bfe612c1aa202f1710fa447098b0297e9bf84aa2ed9a6c6ec2a585459a362167",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "5b4dfd7d7deacb3c40008c67e134ed587f995de2b416d4c96a893fdcf7be68ed",
-    "thumbnails.py": "ca1f1dcd9ce92da598dd5aa34391910d719e235c1c1bb99019a70e38e06a3b2a",
+    "studio_updates.py": "6f6d01fd5d871cff9c5ae02bb2117c6ff9060dc8a9e513f3822e75979b9cc03f",
+    "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "355c19ebdd6cc7fa2ae6dbbf1563391d9efd3ffd237dd589e92ee8a03d24eb6c",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "2515c32e047133f306addc62016ee89afa5e25030826923cd46c7d21b282474c",
+    "workbench.py": "f2f9f5ad4246fe0a26269c6e5b56efe0dcb47ca73f2d59d390dbbac19366c5c2",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   }
 }
