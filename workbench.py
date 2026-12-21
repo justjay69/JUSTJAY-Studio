@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.15 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.16 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -401,16 +401,27 @@ class Story(QDialog):
         left=panel(4)
         headline='font-size:17px;font-weight:700;color:white'
         label(left,'Next scene',headline)
-        label(left,'Story notes','color:#bbb0ee;font-weight:600')
-        self.notes=type(w.prompt)();self.notes.set_cameos(w.cameos)
-        self.notes.setPlaceholderText('Cast, location, style and continuity rules for every scene…')
-        left.addWidget(self.notes,2)
-        label(left,'New action','color:#bbb0ee;font-weight:600')
-        self.action=type(w.prompt)();self.action.set_cameos(w.cameos)
-        self.action.setPlaceholderText('What happens next?')
-        left.addWidget(self.action,3)
-        helptext=label(left,'Continue from the last scene. Review references, model and cost in Create before generating.','color:#aeb4ce')
-        helptext.setWordWrap(True)
+        def section(title,hint):
+            heading=label(left,title,'color:#bbb0ee;font-weight:600')
+            label(left,hint,'color:#b8bfd8').setWordWrap(True)
+            return heading
+
+        def editor(title,hint,placeholder,weight):
+            heading=section(title,hint)
+            field=type(w.prompt)()
+            field.set_cameos(w.cameos)
+            field.setAccessibleName(title)
+            field.setAccessibleDescription(hint)
+            heading.setBuddy(field)
+            field.setPlaceholderText(placeholder)
+            left.addWidget(field,weight)
+            return field
+
+        self.notes=editor('Master Prompt','Included in each scene prompt you prepare in Create.',
+                          'Define the cast, location, style and continuity rules…',2)
+        self.action=editor('Scene Prompt','Describe this scene only. Update it for the next scene.',
+                           'What happens next?',3)
+        section('Story References','Type @ for a saved Cameo. Attach or review images, videos and audio in Create.')
         self.prepare_btn=button(left,'Prepare in Create  →',self.prepare,True)
         center=panel(7)
         title=row(center)
