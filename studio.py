@@ -448,7 +448,7 @@ class Window(QMainWindow, KinoviUI):
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.16 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.17 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -1314,16 +1314,17 @@ class Window(QMainWindow, KinoviUI):
         except Exception as e:QMessageBox.warning(self,'Cannot restore',str(e))
     def add_from_library(self):
         self.library_dialog()
-    def library_dialog(self, replacement_index=None):
+    story_media_kind=staticmethod(media_kind)
+    def library_dialog(self, replacement_index=None,story_add=None):
         # Qt clicked(bool) must never be treated as a reference index.
         if isinstance(replacement_index, bool):replacement_index=None
         replacing=replacement_index is not None
         required_kind=self.refs[replacement_index][0] if replacing else None
-        d=QDialog(self);d.setWindowTitle('JUSTJAY / RELINK '+required_kind if replacing else 'JUSTJAY / MEDIA LIBRARY');d.resize(min(1360,self.screen().availableGeometry().width()-50),min(820,self.screen().availableGeometry().height()-70));l=QVBoxLayout(d)
+        d=QDialog(QApplication.activeModalWidget() if story_add else self);d.setWindowTitle('JUSTJAY / RELINK '+required_kind if replacing else 'JUSTJAY / MEDIA LIBRARY');d.resize(min(1360,self.screen().availableGeometry().width()-50),min(820,self.screen().availableGeometry().height()-70));l=QVBoxLayout(d)
         l.setContentsMargins(16,14,16,14)
         header=QHBoxLayout()
         l.addLayout(header)
-        header.addWidget(alpha_ui.label('Relink reference' if replacing else 'Media Library','title'))
+        header.addWidget(alpha_ui.label('Relink reference' if replacing else 'Add Story References' if story_add else 'Media Library','title'))
         search=QLineEdit();search.setPlaceholderText('Search name, description or category');header.addWidget(search,1)
         if not replacing:
             profiles=QPushButton('Cameos')
@@ -1477,6 +1478,9 @@ class Window(QMainWindow, KinoviUI):
             if any(a.get('trashed') for a in items):return QMessageBox.information(d,'Trash','Restore assets before using them as references.')
             if replacing:
                 if len(items)==1 and self.replace_reference(replacement_index,self.library.path(items[0])):d.accept()
+            elif items and story_add:
+                story_add(items)
+                d.accept()
             elif items:self.add([str(self.library.path(a)) for a in items]);d.accept()
         def edit():
             items=selected()
@@ -1618,7 +1622,7 @@ class Window(QMainWindow, KinoviUI):
         for label,fn in [('Import',import_files),('Edit details',edit),('Categorize',bulk_category),('Toggle favorite',favorite),('Hide',remove_assets),('Unhide',unhide),('Close',d.reject)]:
             b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b)
         alpha_ui.inspector(body,grid,self.library,thumbs,use,preview,replacing)
-        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing else preview());view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))));resize_icons(sizes.currentIndex());d.exec();self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex());save(self.cfg);audio_thumbs.close();thumbs.close();d.deleteLater()
+        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing or story_add else preview());view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))));resize_icons(sizes.currentIndex());d.exec();self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex());save(self.cfg);audio_thumbs.close();thumbs.close();d.deleteLater()
     def history_dialog(self):
         d=QDialog(self);d.setWindowTitle('JUSTJAY / GENERATION HISTORY');d.resize(950,650);l=QVBoxLayout(d);search=QLineEdit();search.setPlaceholderText('Search creation name, model or prompt');l.addWidget(search)
         table=QTableWidget(0,6);table.setHorizontalHeaderLabels(['Date','Model','Status','Cost (USD / credits)','Prompt','Output']);table.setSelectionBehavior(QAbstractItemView.SelectRows);table.setSelectionMode(QAbstractItemView.SingleSelection);table.setEditTriggers(QAbstractItemView.NoEditTriggers);table.horizontalHeader().setStretchLastSection(True);l.addWidget(table,1)
@@ -1938,6 +1942,7 @@ class Window(QMainWindow, KinoviUI):
             else:self.note("Missing reference: use Relink.")
     def continue_video(self,checked=False,story_action=None):
         story_clip=self.story_page.clips[-1] if story_action is not None else None
+        story_refs=list(self.story_page.references()) if story_clip else []
         source=story_clip.path if story_clip else getattr(self,'last',None)
         if story_clip and not source.is_file():return QMessageBox.warning(self,'Story Studio','Restore the missing last scene first.')
         if not source or not Path(source).is_file() or media_kind(Path(source))!='Video':
@@ -1949,6 +1954,13 @@ class Window(QMainWindow, KinoviUI):
         d=QDialog(self);d.setWindowTitle('Continue Video');layout=QVBoxLayout(d)
         layout.addWidget(QLabel(f'{Path(source).name} · {duration:.2f}s'+(f' · {ratio}' if ratio else '')))
         method=QComboBox();method.addItem('Economy — final frame','frame');method.addItem('Premium — video tail','video');method.setCurrentIndex(method.findData('frame'));layout.addWidget(method)
+        conflict=bool(story_refs) and self.provider=='vivix'
+        if conflict:
+            method.model().item(0).setEnabled(False)
+            method.setCurrentIndex(method.findData('video'))
+            info=QLabel('Vivix Economy uses a first frame alone. Premium keeps story references. Cancel to revise them before continuing.')
+            info.setWordWrap(True)
+            layout.addWidget(info)
         tail=QSpinBox()
         tail.setRange(1,max(1,min(15,int(duration))))
         tail.setValue(DEFAULT_TAIL_SECONDS)
@@ -2011,6 +2023,9 @@ class Window(QMainWindow, KinoviUI):
         layout.addWidget(area)
         d.setMinimumWidth(540)
         instructions=QCheckBox('Replace prompt with editable continuity instructions');instructions.setChecked(True);layout.addWidget(instructions)
+        if story_refs:
+            instructions.setEnabled(False)
+            instructions.setToolTip('Story prompts are required to keep reference tags aligned.')
         note=QLabel();note.setWordWrap(True);layout.addWidget(note)
         def refresh(*_):
             premium=method.currentData()=='video'
@@ -2022,7 +2037,9 @@ class Window(QMainWindow, KinoviUI):
             editor.setEnabled(premium and instructions.isChecked())
             msg='Replaces the previous video. Verify checked images and voice references before generating.' if premium else 'Replaces all references with the final frame as First frame. Vivix keyframe fees are not documented.'
 
-            if self.provider=='vivix' and premium:
+            if story_refs:
+                msg=f'{len(story_refs)} story references will be merged with the continuation. Review model limits and validate the price in Create.'
+            if self.provider=='vivix' and premium and not story_refs:
                 try:
                     v=self.values();e=vivix_estimate(self.current['id'],v['resolution'],v['duration'],sum(check.isChecked() and kind=='Image' for check,kind,_,_ in fields) if retain.isChecked() else 0,self.cfg.get('vivix_pricing',VIVIX_PRICING),min(duration,tail.value()));msg+='\n'+vivix_cost_label(e)
                 except Exception:pass
@@ -2058,7 +2075,7 @@ class Window(QMainWindow, KinoviUI):
                 self.takes_button.show()
             self.cameos.auto.clear()
             self.cameos.restore(prior if mode=='video' and insert else {},[])
-            self.refs=selected_cast+[(kind,role,p)]
+            self.refs,scene_text=workbench.merge_story(selected_cast+[(kind,role,p)],story_refs,story_action or '')
             self.cameos.busy=True
             try:self.render_refs()
             finally:self.cameos.busy=False
@@ -2067,7 +2084,7 @@ class Window(QMainWindow, KinoviUI):
                 prefix='Continue immediately from '+tag+'. Preserve established identities, wardrobe, environment, lighting, camera geography and ongoing action. Do not replay the preceding footage. Only change details explicitly requested below.'
                 if mode=='video':
                     prefix=header+'SCENE CONTINUITY\nContinue immediately from the final frame of @Video1. Keep each character’s identity, wardrobe, voice, accent and personality consistent. Match the setting, lighting, camera position, eyelines and movement at the cut. Do not replay footage, repeat dialogue or reintroduce characters. Only change details requested below.'
-                self.prompt.setPlainText(prefix+'\n\nNEW SCENE ACTION:\n'+(story_action or ''))
+                self.prompt.setPlainText(prefix+'\n\nNEW SCENE ACTION:\n'+scene_text)
             self.cameos.sync()
             warning=apply_continuation_aspect(self.fields,ratio)
             self.invalidate()

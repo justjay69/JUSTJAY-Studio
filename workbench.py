@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.16 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.9.17 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -349,6 +349,7 @@ def open_story(w,send=False):
         if not p or not p.is_file() or p.suffix.lower() not in ('.mp4','.mov','.webm'):
             return QMessageBox.information(w,'Story Studio','Preview a video first.')
         page.add([p])
+    page.refresh_refs()
     page.exec()
 
 def run_media_task(parent,message,fn):
@@ -363,6 +364,19 @@ def run_media_task(parent,message,fn):
         clock.start(60);box.exec();clock.stop();box.deleteLater()
         try:return result.result()
         except Exception as exc:QMessageBox.warning(parent,parent.windowTitle(),str(exc))
+
+def remap_story(text,mapping):
+    return TOKEN.sub(lambda m:mapping.get(m[0].lower(),m[0]),text)
+
+def merge_story(base,entries,text):
+    refs=list(base)
+    mapping={}
+    for tag,kind,path in entries:
+        ref=(kind,'Reference',path)
+        if ref not in refs:refs.append(ref)
+        number=sum(k==kind for k,_,_ in refs[:refs.index(ref)+1])
+        mapping[tag.lower()]=f'@{kind}{number}'
+    return refs,remap_story(text,mapping)
 
 class Story(QDialog):
     def __init__(self,w):
@@ -421,7 +435,7 @@ class Story(QDialog):
                           'Define the cast, location, style and continuity rules…',2)
         self.action=editor('Scene Prompt','Describe this scene only. Update it for the next scene.',
                            'What happens next?',3)
-        section('Story References','Type @ for a saved Cameo. Attach or review images, videos and audio in Create.')
+        self.build_story_refs(left)
         self.prepare_btn=button(left,'Prepare in Create  →',self.prepare,True)
         center=panel(7)
         title=row(center)
@@ -757,8 +771,169 @@ class Story(QDialog):
             self.status.setToolTip(str(path))
         self.show_clip(path,'Story preview' if preview else 'Exported story')
         self.player.play()
+    def build_story_refs(self,left):
+        self.assets=[]
+        bar=row(left)
+        self.ref_title=label(bar,'Story References','color:#bbb0ee;font-weight:600')
+        bar.addStretch()
+        self.detach=button(bar,'Remove',self.remove_refs)
+        self.detach.setToolTip('Detach selected files from this story only')
+        button(bar,'Expand',self.expand_refs)
+        self.tiles=QListWidget()
+        self.tiles.setViewMode(QListView.IconMode)
+        self.tiles.setMovement(QListView.Static)
+        self.tiles.setWrapping(False)
+        self.tiles.setIconSize(QSize(84,46))
+        self.tiles.setGridSize(QSize(108,74))
+        self.tiles.setFixedHeight(104)
+        self.tiles.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.tiles.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.tiles.itemSelectionChanged.connect(lambda:self.detach.setEnabled(bool(self.tiles.selectedItems())))
+        left.addWidget(self.tiles)
+        self.tile_media=None
+        self.ref_toolbar(left)
+        label(left,'Type @ in either prompt to insert a reference or Cameo.','color:#b8bfd8').setWordWrap(True)
+        self.refresh_refs()
+
+    def ref_toolbar(self,layout):
+        bar=row(layout)
+        for kind in ('Image','Video','Audio'):
+            button(bar,'+ '+kind,lambda k=kind:self.pick_files(k)).setStyleSheet('padding:5px')
+        button(bar,'+ Library',self.pick_library).setStyleSheet('padding:5px')
+
+    def pick_files(self,kind):
+        filters={'Image':'*.png *.jpg *.jpeg *.webp *.heic *.avif','Video':'*.mp4 *.mov *.webm *.mkv',
+                 'Audio':'*.mp3 *.wav *.m4a *.aac *.ogg *.webm'}
+        parent=QApplication.activeModalWidget() or self
+        paths=QFileDialog.getOpenFileNames(parent,'Add story references','',f'{kind} ({filters[kind]})')[0]
+        items=[]
+        for path in paths:
+            try:
+                if self.w.story_media_kind(Path(path))!=kind:raise ValueError('Unexpected file type')
+                items.append(self.w.library.add(Path(path),kind))
+            except Exception as exc:QMessageBox.warning(parent,'Story References',f'{Path(path).name}: {exc}')
+        self.attach(items)
+
+    def pick_library(self):
+        self.w.library_dialog(story_add=self.attach)
+        self.refresh_refs()
+
+    def attach(self,items):
+        for item in items:
+            pair=(item['kind'],item['id'])
+            if not item.get('trashed') and pair not in self.assets:self.assets.append(pair)
+        self.refresh_refs()
+
+    def references(self):
+        available={a['id']:a for a in getattr(self.w.library,'items',[]) if not a.get('trashed')}
+        counts={}
+        for kind,key in self.assets:
+            counts[kind]=counts.get(kind,0)+1
+            a=available.get(key)
+            path=self.w.library.path(a) if a and a['kind']==kind else None
+            yield f'@{kind}{counts[kind]}',kind,path if path and path.is_file() else None
+
+    def refresh_refs(self):
+        self.tiles.clear()
+        self.detach.setEnabled(False)
+        self.tiles.setVisible(bool(self.assets))
+        self.ref_title.setText(f'Story References ({len(self.assets)})')
+        entries=[]
+        for tag,kind,path in self.references():
+            item=QListWidgetItem(tag)
+            self.tiles.addItem(item)
+            if not path:
+                item.setText(tag+' missing')
+                item.setForeground(QColor('#ff929c'))
+                continue
+            entries.append((tag,'Reference',path))
+            item.setToolTip(tag+' · '+self.w.preview_filename(path))
+            if kind=='Image':
+                reader=QImageReader(str(path));reader.setAutoTransform(True)
+                if reader.size().isValid():reader.setScaledSize(reader.size().scaled(QSize(352,254),Qt.KeepAspectRatio))
+                item.setIcon(QIcon(QPixmap.fromImage(reader.read())))
+            else:
+                if self.tile_media is None:
+                    from thumbnails import VideoThumbnails,AudioThumbnails
+                    video=VideoThumbnails(self.w.library.root/'Thumbnails',self)
+                    audio=AudioThumbnails(video,self)
+                    self.tile_media=(video,audio)
+                    for loader in self.tile_media:loader.ready.connect(self.media_ready)
+                self.media_tile(item,kind,path)
+        for editor in (self.notes,self.action):
+            if hasattr(editor,'set_references'):editor.set_references(entries)
+
+    def media_tile(self,item,kind,path):
+        video,audio=self.tile_media
+        if kind=='Audio':item.setIcon(QIcon(audio.tile(path)))
+        elif cached:=video.cached(path):item.setIcon(QIcon(str(cached[0])))
+        else:
+            item.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay))
+            video.request(path)
+
+    def media_ready(self,name):
+        for i,(_,kind,path) in enumerate(self.references()):
+            if path and str(path)==name:self.media_tile(self.tiles.item(i),kind,path)
+
+    def remove_refs(self):
+        removed={idx.row() for idx in self.tiles.selectedIndexes()}
+        if not removed:return
+        tags=list(self.references())
+        for i in removed:
+            tag=tags[i][0]
+            if any(tag.lower()==m[0].lower() for field in (self.notes,self.action)
+                   for m in TOKEN.finditer(field.toPlainText())):
+                return QMessageBox.information(QApplication.activeModalWidget() or self,'Story References',
+                    f'Remove {tag} from the prompt before detaching it.')
+        self.assets=[a for i,a in enumerate(self.assets) if i not in removed]
+        mapping={old[0].lower():new[0] for old,new in zip(
+            (entry for i,entry in enumerate(tags) if i not in removed),self.references())}
+        for field in (self.notes,self.action):
+            text=field.toPlainText()
+            updated=remap_story(text,mapping)
+            if updated!=text:field.setPlainText(updated)
+        self.refresh_refs()
+
+    def expand_refs(self):
+        d=QDialog(self)
+        d.setWindowTitle('Story References')
+        d.setWindowFlag(Qt.WindowMaximizeButtonHint,True)
+        area=self.screen().availableGeometry()
+        d.resize(min(1060,int(area.width()*.9)),min(740,int(area.height()*.85)))
+        layout=QVBoxLayout(d)
+        self.ref_toolbar(layout)
+        grid=QListView()
+        grid.setModel(self.tiles.model())
+        grid.setSelectionModel(self.tiles.selectionModel())
+        grid.setViewMode(QListView.IconMode)
+        grid.setMovement(QListView.Static)
+        grid.setWrapping(True)
+        grid.setResizeMode(QListView.Adjust)
+        grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        layout.addWidget(grid,1)
+        bar=row(layout)
+        sizes=QComboBox()
+        for name,width in [('Small',128),('Medium',184),('Large',256),('Extra large',352)]:
+            sizes.addItem(name,width)
+        sizes.setCurrentIndex(max(0,sizes.findData(self.w.cfg.get('story_thumb_width',184))))
+        def resize_tiles():
+            width=sizes.currentData()
+            height=round(width*.72)
+            grid.setIconSize(QSize(width,height))
+            grid.setGridSize(QSize(width+32,height+grid.fontMetrics().height()+38))
+        sizes.currentIndexChanged.connect(resize_tiles)
+        resize_tiles()
+        bar.addWidget(sizes)
+        bar.addStretch()
+        button(bar,'Remove selected',self.remove_refs)
+        button(bar,'Done',d.accept,True)
+        d.exec()
+        self.w.cfg['story_thumb_width']=sizes.currentData()
+        d.deleteLater()
+        self.w.kinovi_save()
+
     def record(self):
-        return dict(format='justjay-story-1',title=self.title.text(),notes=self.notes.toPlainText(),
+        return dict(format='justjay-story-1',references=[list(a) for a in self.assets],title=self.title.text(),notes=self.notes.toPlainText(),
                     action=self.action.toPlainText(),paths=[str(c.path) for c in self.clips],cuts=[list(e) for e in self.edits])
     def save(self):
         try:
@@ -777,13 +952,17 @@ class Story(QDialog):
     def new(self):
         if not self.confirm():return
         self.clips=[];self.edits=[];self.title.setText('Untitled story')
-        self.notes.clear();self.action.clear();self.draw();self.saved=self.record()
+        self.notes.clear();self.action.clear();self.assets=[];self.refresh_refs();self.draw();self.saved=self.record()
     def load(self):
         name=QFileDialog.getOpenFileName(self,'Open story',str(self.root),'Story (*.jjstory)')[0]
         if not name or not self.confirm():return
         try:
             data=json.loads(Path(name).read_text(encoding='utf8'))
             if data['format']!='justjay-story-1':raise ValueError('Unknown story format.')
+            assets=data.get('references',[])
+            if not isinstance(assets,list) or not all(isinstance(a,list) and len(a)==2 and
+                    a[0] in ('Image','Video','Audio') and isinstance(a[1],str) for a in assets):
+                raise ValueError('Invalid story references.')
             paths=data['paths'];cuts=data['cuts']
             if not all(isinstance(data[k],str) for k in ['title','notes','action']):raise ValueError('Invalid text.')
             if len(cuts)!=max(0,len(paths)-1) or not all(st.valid(c) for c in cuts):raise ValueError('Invalid cuts.')
@@ -795,21 +974,40 @@ class Story(QDialog):
                 return clips
             clips=self.run('Restoring scenes…',read)
             if clips is None:return
+            self.assets=list(map(tuple,assets));self.refresh_refs()
             self.clips=clips;self.edits=cuts;self.draw()
             self.title.setText(data['title']);self.notes.setPlainText(data['notes']);self.action.setPlainText(data['action'])
             self.saved=self.record()
         except Exception as e:QMessageBox.warning(self,'Open story',str(e))
     def prepare(self):
         text='\n\n'.join(v.strip() for v in [self.notes.toPlainText(),self.action.toPlainText()] if v.strip())
+        entries=list(self.references())
+        missing=[tag for tag,_,path in entries if not path]
+        if missing:
+            self.refresh_refs()
+            return QMessageBox.warning(self,'Story References','Restore or remove missing files: '+', '.join(missing))
+        if entries:
+            known={tag.lower() for tag,_,_ in entries}
+            for m in TOKEN.finditer(text):
+                if re.fullmatch(r'(image|audio|video)[0-9]+',m[1],re.I) and m[0].lower() not in known:
+                    return QMessageBox.warning(self,'Story References',f'Attach or correct {m[0]} before preparing this scene.')
         if self.w.active_job:return QMessageBox.information(self,'Create','Wait for the current generation to finish.')
         if not self.clips and not text:return QMessageBox.information(self,'First scene','Enter a scene description first.')
         if self.w.prompt.toPlainText().strip() and QMessageBox.question(self,'Create','Replace the current Create prompt? Save any edits first.')!=QMessageBox.Yes:return
+        if entries and not self.clips and self.w.refs:
+            if QMessageBox.question(self,'Story References','Replace the current Create references with this story’s files?')!=QMessageBox.Yes:return
         self.accept()
         if self.clips:
             self.w.show_media(self.clips[-1].path)
             self.w.continue_video(story_action=text)
         else:
-            self.w.prompt.setPlainText(text);self.w.invalidate()
+            if entries:
+                self.w.cameos.restore({},[])
+                self.w.refs,text=merge_story([],entries,text)
+                self.w.render_refs()
+            self.w.prompt.setPlainText(text)
+            if entries:self.w.cameos.sync()
+            self.w.invalidate()
 
 
 def play_join(dialog,path,title):
@@ -1059,7 +1257,7 @@ class Cameos:
         w=self.w
         w.prompt.set_references(w.prompt.entries)
         if hasattr(w,'story_page'):
-            for editor in (w.story_page.notes,w.story_page.action):editor.set_references([])
+            w.story_page.refresh_refs()
         self.sync();w.invalidate()
     def save(self,key,profile):
         if self.error:raise ValueError(self.error)

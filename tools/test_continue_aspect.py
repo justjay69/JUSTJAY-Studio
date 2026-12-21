@@ -39,6 +39,7 @@ if __name__=='__main__':
         w.last=Path(folder)/'source.mp4'
         w.last.touch()
         w.story_page=Mock(clips=[Mock(path=w.last)])
+        w.story_page.references.return_value=[]
         for mode in (0,1):
             for story in (None,'Continue walking'):
                 box.setCurrentIndex(0)

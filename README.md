@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.9.16 Alpha · AI Creative Workspace for Windows**
+**v0.9.17 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -89,7 +89,7 @@ Launch normally with Start.bat or your Studio shortcut. You can retire the separ
 
 1. Choose **Send to Story** on a video, or open **Story Studio** and add clips with matching aspect ratios from Files or Library.
 2. Select a later scene and **Review join**. Seamless searches for matching motion. Soft Fade overlaps picture and sound. Cinematic Cut opens with an adjustable crop. Hard Cut keeps both clips in full. Preview the transition before accepting.
-3. Use **Master Prompt** for shared details and update **Scene Prompt** for each scene. Choose **Prepare in Create** to combine both fields. For continuations, leave **Replace prompt with editable continuity instructions** checked to include them. Under **Story References**, the reminder explains how to use saved Cameos. Attach or review files in Create and check the model and cost before generating. Send the result back to the timeline.
+3. Use **Master Prompt** for shared details and update **Scene Prompt** for each scene. Choose **Prepare in Create** to combine both fields. For continuations, leave **Replace prompt with editable continuity instructions** checked to include them. Add images, videos and audio under **Story References** or pick them from the Library. Type @ in either prompt to insert a numbered tag or saved Cameo. Expand to review larger thumbnails. Save the story to retain links to your local library. Prepare in Create transfers attachments and adjusts tags for continuation media. Vivix requires Premium for these references. Check model limits and cost before generating. Send the result back to the timeline.
 4. Save a **.jjstory** project to keep your edits. Keep source clips in place. **Preview story** creates a smaller local render. **Export MP4** renders from the originals at 24 fps and adds the result to Generated Media.
 
 Local editing and export use no provider credits. Generating new scenes incurs normal provider charges.
