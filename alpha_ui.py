@@ -132,7 +132,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     # Paired entries follow the logical header indices, even after moving the star.
     sort.addItems(['Name A–Z','Name Z–A','Provider A–Z','Provider Z–A',
                    'Type A–Z','Type Z–A','Lowest rate','Highest rate',
-                   'Favorites first','Favorites last','Recent'])
+                   'Favorites first','Favorites last','Shortest max duration','Longest max duration','Recent'])
     opts.addWidget(sort)
     hidden=QCheckBox('Show hidden')
     hidden.setChecked(False)
@@ -146,15 +146,16 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     layout.addLayout(body,1)
     listing=QTreeWidget()
     listing.setRootIsDecorated(False)
-    listing.setHeaderLabels(['Model','Provider','Type','Rate','★'])
+    listing.setHeaderLabels(['Model','Provider','Type','Rate','★','Max duration'])
     listing.header().moveSection(4,0)
     listing.header().setSectionResizeMode(4,QHeaderView.Fixed)
     listing.setColumnWidth(4,56)
     header=listing.header()
+    header.moveSection(header.visualIndex(5),2)
     header.setSectionsClickable(True)
     header.setSectionsMovable(False)
     header.setCursor(Qt.PointingHandCursor)
-    for i in range(5):
+    for i in range(6):
         listing.headerItem().setToolTip(i,'Click to sort by '+sort.itemText(i*2)+'. Click again to reverse.')
     def sort_by(column):
         first=column*2
@@ -162,7 +163,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     header.sectionClicked.connect(sort_by)
     listing.header().setStretchLastSection(False)
     listing.header().setSectionResizeMode(0,QHeaderView.Stretch)
-    for col in (1,2,3):listing.header().setSectionResizeMode(col,QHeaderView.ResizeToContents)
+    for col in (1,2,3,5):listing.header().setSectionResizeMode(col,QHeaderView.ResizeToContents)
     listing.setSelectionMode(QAbstractItemView.SingleSelection)
     body.addWidget(listing,1)
     side=QFrame()
@@ -301,7 +302,78 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             listing.setCurrentItem(listing.topLevelItem(min(row,listing.topLevelItemCount()-1)))
         listing.verticalScrollBar().setValue(top)
     visibility.clicked.connect(toggle_visibility)
+    # Catalogs can omit the input schema. Fetch only visible rows unless sorting
+    # the filtered list by duration. Workers never touch widgets or launch jobs.
+    from concurrent.futures import ThreadPoolExecutor
+    from duration_settings import max_duration
+    pool=ThreadPoolExecutor(max_workers=2)
+    pending={}
+    attempted=set()
+    missing_limits={}
+    parsed_limits={}
+    class ModelRow(QTreeWidgetItem):
+        def __lt__(self,other):
+            # Reorder in place as limits arrive, keeping the current row and stars.
+            a,b=self.data(5,Qt.UserRole),other.data(5,Qt.UserRole)
+            if a is None or b is None:
+                if a is b:return False
+                return (a is None) if header.sortIndicatorOrder()==Qt.DescendingOrder else (b is None)
+            return a<b
+    if not hasattr(o,'duration_limits'):o.duration_limits={}
+    def limit_for(p,m):
+        mid=m['id']
+        detail=(o.model_cache.get(mid) if p=='mart' else
+                getattr(o,'kinovi_contracts',{}).get(mid) if p=='kinovi' else None)
+        token=(p,mid,id(m),id(detail))
+        if token not in parsed_limits:
+            try:parsed_limits[token]=max_duration(p,m,detail)
+            except (ValueError,TypeError,AttributeError,KeyError,OverflowError):parsed_limits[token]=None
+        value=parsed_limits[token]
+        if value is not None:return value
+        key=p,mid
+        if key in o.duration_limits:return o.duration_limits[key]
+        if p in ('mart','kinovi') and not detail and hasattr(o,'fetch_duration_limit') and has_key(p) and key not in attempted:
+            missing_limits[key]=None
+        return None
+    def poll_limits():
+        changed=False
+        for key,future in list(pending.items()):
+            if not future.done():continue
+            del pending[key]
+            attempted.add(key)
+            value=None
+            try:
+                value=future.result()
+                if value is not None:o.duration_limits[key]=value
+            except Exception:
+                # A failed detail request is unknown, never a zero-second limit.
+                pass
+            item=missing_limits.pop(key,None)
+            if item is not None:
+                item.setData(5,Qt.UserRole,value)
+                item.setText(5,f'{value} s' if value else '—')
+                item.setToolTip(5,'Maximum video duration' if value else 'Duration unavailable')
+                changed=True
+        sorting=header.sortIndicatorSection()==5 and header.isSortIndicatorShown()
+        if changed and sorting:
+            pos=listing.verticalScrollBar().value()
+            listing.sortItems(5,header.sortIndicatorOrder())
+            listing.verticalScrollBar().setValue(pos)
+        if len(pending)>=2 or not missing_limits:return
+        first=listing.indexOfTopLevelItem(listing.itemAt(1,1))
+        first=max(0,first)
+        last=first+listing.viewport().height()//max(1,listing.sizeHintForRow(first))+2
+        indices=range(first,min(listing.topLevelItemCount(),last))
+        if sorting:
+            indices=range(listing.topLevelItemCount())
+        for i in indices:
+            p,m=listing.topLevelItem(i).data(0,Qt.UserRole)
+            key=p,m['id']
+            if key not in missing_limits or key in pending:continue
+            pending[key]=pool.submit(o.fetch_duration_limit,p,m,getattr(o,keys[p]))
+            if len(pending)>=2:break
     def fill(*_):
+        missing_limits.clear()
         old=listing.currentItem()
         key=(o.provider,(o.model.currentData() or {}).get('id'))
         if old:
@@ -314,8 +386,8 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         matches=[]
         column,descending=divmod(sort.currentIndex(),2)
         recent=o.cfg.get('recent',[])
-        header.setSortIndicatorShown(column<5)
-        if column<5:header.setSortIndicator(column,Qt.DescendingOrder if descending else Qt.AscendingOrder)
+        header.setSortIndicatorShown(column<6)
+        if column<6:header.setSortIndicator(column,Qt.DescendingOrder if descending else Qt.AscendingOrder)
         for p,rows in catalog().items():
             if provider.currentData() and provider.currentData()!=p:continue
             for m in rows:
@@ -330,7 +402,9 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
                 if kind.currentIndex() in (1,2) and kind.currentText()!=model_type(m):continue
                 if not all(t in (names[p]+' '+mid+' '+title).casefold() for t in terms):continue
                 shown,_,cost=price_info(o,p,m,rate)
-                matches.append((title,names[p],model_type(m),shown,not fav,p,m,cost))
+                media=model_type(m)
+                limit=limit_for(p,m) if media=='Video' else None
+                matches.append((title,names[p],media,shown,not fav,p,m,cost,limit))
         # Stable tie-breaks across providers. Reverse only the amount within each unit.
         matches.sort(key=lambda row:(row[0].casefold(),row[1],row[6]['id']))
         if column==3:
@@ -341,13 +415,20 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
                 return (0,currency,unit,-value if descending else value)
             matches.sort(key=by_rate)
         elif column==4:matches.sort(key=lambda row:row[4],reverse=bool(descending))
-        elif column==5:matches.sort(key=lambda row:recent.index(row[6]['id']))
+        elif column==5:matches.sort(key=lambda row:(row[8] is None,(-1 if descending else 1)*(row[8] or 0)))
+        elif column==6:matches.sort(key=lambda row:recent.index(row[6]['id']))
         else:matches.sort(key=lambda row:row[column].casefold(),reverse=bool(descending))
-        for title,provider_name,media,shown,unstarred,p,m,_cost in matches:
+        for title,provider_name,media,shown,unstarred,p,m,_cost,limit in matches:
             mid=m['id']
             fav=not unstarred
             label_text=('[Hidden]  ' if mid in hidden_sets[p] else '')+title
-            item=QTreeWidgetItem([label_text,provider_name,media,shown])
+            duration=f'{limit} s' if limit is not None else '…' if (p,mid) in missing_limits else '—'
+            item=ModelRow([label_text,provider_name,media,shown,'',duration])
+            if (p,mid) in missing_limits:missing_limits[p,mid]=item
+            item.setData(5,Qt.UserRole,limit)
+            item.setToolTip(5,'Longest advertised output across modes' if limit else
+                            'Checking provider limits' if duration=='…' else
+                            'No published duration found' if media=='Video' else 'Not applicable')
             item.setData(0,Qt.UserRole,(p,m))
             item.setToolTip(0,mid)
             listing.addTopLevelItem(item)
@@ -446,6 +527,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             fill()
     refresh_timer.timeout.connect(refresh_if_changed)
     refresh_timer.start()
+    if hasattr(o,'fetch_duration_limit'):refresh_timer.timeout.connect(poll_limits)
     kind.currentIndexChanged.connect(fill)
     listing.currentItemChanged.connect(lambda *_:details())
     listing.itemDoubleClicked.connect(lambda item,col: apply() if col!=4 else None)
@@ -458,7 +540,10 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             listing.scrollToItem(listing.currentItem(),QAbstractItemView.PositionAtCenter)
     QTimer.singleShot(0,listing,reveal_current)
     search.setFocus()
-    d.exec()
+    try:d.exec()
+    finally:
+        refresh_timer.stop()
+        pool.shutdown(wait=False,cancel_futures=True)
     if (views and views!=saved) or kind.currentText()!=o.cfg.get('model_picker_type','All types'):
         o.cfg['model_picker_type']=kind.currentText()
         o.cfg['model_picker_views']=views

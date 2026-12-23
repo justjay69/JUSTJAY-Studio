@@ -10,6 +10,18 @@ from PySide6.QtWidgets import QApplication,QWidget,QDialog,QTreeWidget,QComboBox
 import alpha_ui,studio
 
 class Sorting(unittest.TestCase):
+    def test_limits(self):
+        from duration_settings import max_duration
+        m={'id':'sample'}
+        self.assertEqual(max_duration('vivix',m),15)
+        self.assertEqual(max_duration('dreamina',{'modes':{'t2v':{'flags':[{'flag':'--duration','values':['5','15']}]},'m2v':{'flags':[{'flag':'--duration','max':12}]}}}),15)
+        prop={'duration':{'minimum':2,'maximum':20,'step':5}}
+        self.assertEqual(max_duration('kinovi',m,{'jsonSchema':{'properties':prop}}),17)
+        prop['duration']={'default':10}
+        self.assertIsNone(max_duration('mart',m,{'parameters':{'properties':prop}}))
+        prop['duration']={'enum':['4s','12s','9s']}
+        self.assertEqual(max_duration('mart',m,{'parameters':{'properties':prop}}),12)
+
     def test_headers(self):
         app=QApplication.instance() or QApplication([])
         o=QWidget()
@@ -26,6 +38,9 @@ class Sorting(unittest.TestCase):
                        dict(id='Bravo',type='video'),dict(id='Charlie',type='image')]
         o.kinovi_models=[dict(id='Delta',creditsPerSecond=12),dict(id='Echo',pricing=dict(credits=3,unit='second')),
                          dict(id='Foxtrot'),dict(id='Golf',credits=1,unit='image')]
+        o.key='test'
+        o.fetch_duration_limit=lambda p,m,key:9
+        o.model_cache['Bravo']['parameters']={'properties':{'duration_seconds':{'enum':[5,15,45]}}}
         o.provider='mart'
         o.models=o.mart_models
         o.model.addItem('Alpha',o.models[0])
@@ -41,6 +56,14 @@ class Sorting(unittest.TestCase):
                 app.processEvents()
                 self.assertEqual(h.sortIndicatorSection(),col)
                 return rows()
+            self.assertEqual(h.visualIndex(5),2)
+            self.assertEqual(click(5),['Bravo','Alpha','Charlie'])
+            for _ in range(40):
+                QTest.qWait(50)
+                if tree.topLevelItem(0).text(5)=='9 s':break
+            self.assertEqual(rows(),['Alpha','Bravo','Charlie'])
+            self.assertEqual(click(5),['Bravo','Alpha','Charlie'])
+            self.assertEqual([tree.topLevelItem(i).text(5) for i in range(3)],['45 s','9 s','—'])
             self.assertEqual(click(3),['Bravo','Alpha','Charlie'])
             self.assertEqual(tree.currentItem().text(0),'Alpha')
             self.assertEqual(click(3),['Alpha','Bravo','Charlie'])

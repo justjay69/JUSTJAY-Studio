@@ -1,12 +1,12 @@
 {
   "format": 1,
-  "version": "0.10.2",
-  "notes": "Dreamina Direct now has Setup, Sign in and Connected beside the provider dropdown.",
+  "version": "0.10.3",
+  "notes": "Sort video models by Max duration. Click the column again to reverse. Unknown limits stay last.",
   "files": {
-    "alpha_ui.py": "2b630026cec32bf7d7256b6cc676a7a08256f70a8e7087b99d8098f3eb9ba010",
+    "alpha_ui.py": "f1d1865063a6955b19749f31da7beedf8b582e2170a28878bc53d172a76279bc",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
-    "duration_settings.py": "4ef57f7451ad7ebe250ab70120bedf711eeb725d89b593c8d3e21acdb4f38fe9",
+    "duration_settings.py": "91c9d1b7b401d1a6637fea7b0cabb95c01504d60046322146ba54935d5829383",
     "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
     "kinovi.py": "c1a480c0c4279165e4b6dc9694a31d151e3b36f0a8da8596f274a0711cd5534c",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
@@ -16,13 +16,13 @@
     "picker.py": "0721a859a09c1a897ad4f9d6f9897436ca92e228b457fd6b6bb29f22b7e88ad6",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "97df12bb6aad741449d51c07e1a1888cf9f09ea6dea2e2598c7f9478071bcd19",
+    "studio.py": "705f4fa6283646d976c70c8aa5d2bfda26549d202872e6ad64080949e4b120b9",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "d1541396c9db2e3fd90db53af3721a8ebea101e8c206790741902be35a3d327b",
+    "studio_updates.py": "09665db9cf886345de93388977e0e78a67fa11b2d8a1af21e54518b8601f5684",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "5d02a6a2d6acc6f5a065ccedc6e95c41b9e0bd5b05eb410fd761e24ef49d5229",
+    "workbench.py": "02b2e177046fc6844fc7344321231ccb9cf8c76cecfcc869966fee1090e1347a",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   }
 }

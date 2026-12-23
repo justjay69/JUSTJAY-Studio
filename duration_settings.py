@@ -70,3 +70,34 @@ def initial_duration(preference, choices, default, prop, open_range=False):
     if open_range and default is not None and valid_value(prop, default):
         return default
     return next((v for v in choices if seconds(v) is not None and seconds(v)>0), next(iter(choices), None))
+
+
+def max_duration(provider, model, detail=None):
+    """Largest advertised video output in seconds. Never infer a cap from a default."""
+    from kinovi_options import duration_spec, duration_metadata
+    if provider == 'vivix':
+        return 15
+    values = []
+    if provider == 'dreamina':
+        for mode in (model.get('modes') or {}).values():
+            for flag in mode.get('flags') or []:
+                if flag.get('flag','').lstrip('-') == 'duration':
+                    values.extend(flag.get('values') or [flag.get('max')])
+    else:
+        data = {**model, **(detail or {})}
+        schema = data.get('jsonSchema' if provider == 'kinovi' else 'parameters') or {}
+        props = schema.get('properties') or {} if isinstance(schema,dict) else {}
+        for name, prop in props.items():
+            if not is_duration(name) or not isinstance(prop,dict):
+                continue
+            options, complete = duration_spec(prop, model['id'] if provider=='kinovi' else '', duration_metadata(data,name))
+            if complete:
+                values.extend(options)
+            elif 'exclusiveMaximum' not in prop:
+                values.append(prop.get('maximum',prop.get('max')))
+        if not values:
+            values.extend(data.get(k) for k in ('maxDuration','max_duration','max_duration_seconds','maxDurationSeconds'))
+            for k in ('durations','supportedDurations','supported_durations'):
+                if isinstance(data.get(k),list):
+                    values.extend(data[k])
+    return max((n for n in map(seconds,values) if n is not None and n>0),default=None)
