@@ -1,8 +1,12 @@
 # JUSTJAY Studio
 
-**v0.10.8 Alpha · AI Creative Workspace for Windows**
+**v0.10.9 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## MartLLM upscalers
+
+When an upscaler offers both sizing methods, choose **Multiplier** or **Resolution** under **Output size**. Pick a factor such as 2× or a target such as 1080p. Studio sends only the active value. Changing the method clears the previous quote. Older projects containing both values open with Multiplier selected. Check the size before validating.
 
 ## Model pages
 

@@ -184,7 +184,22 @@ def media_kind(p):
     for k,ext in MEDIA_TYPES:
         if e in ext:return k
     raise ValueError('Unsupported file: '+p.name)
+def mart_size_pair(schema):
+    props=schema.get('properties',{})
+    pair=('upscale_factor','resolution')
+    if all(k in schema.get('required',[]) for k in pair):return ()
+    for k in pair:
+        prop=props.get(k)
+        if not isinstance(prop,dict) or 'const' in prop:return ()
+        if 'enum' not in prop and prop.get('type') not in ('integer','number','string'):return ()
+    return pair
+
 def build_payload(model,schema,prompt,values,refs,validate=True):
+    pair=mart_size_pair(schema)
+    if pair:
+        values={k:v for k,v in values.items() if k not in pair or v not in (None,'')}
+        if sum(k in values for k in pair)!=1:
+            raise ValueError('Choose either an upscale multiplier or an output resolution.')
     props=schema.get('properties',{}); body={'model':model,'prompt':prompt,**{k:v for k,v in values.items() if not (v is None and k in ('audio','generate_audio','enable_audio','sound'))}}
     for kind,field,arr in [('Image','image_url','input_images'),('Video','video_url','input_videos'),('Audio','audio_url','input_audio')]:
         items=[(role,id) for k,role,id in refs if k==kind]
@@ -445,7 +460,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.8 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.9 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -639,7 +654,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             for name,widget in self.fields.items():
                 if widget.property('durationControl'):self.finish_duration_edit(name,widget)
             current=self.values()
-            saved={k:v for k,v in current.items() if creative_kind(k)}
+            saved={k:v for k,v in current.items() if creative_kind(k) or hasattr(self.fields[k],"size_mode")}
             if saved:self.creative_session[(self.provider,self.current['id'])]=saved
     def creative_initial(self,mid,name,choices,fallback):
         saved=self.creative_session.get((self.provider,mid),{})
@@ -1289,6 +1304,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             self.info.setText(summary+'    ·    Audio: '+str(audio_cap(self.current))+'    ·    Click model for rates')
             self.form.clear()
             self.fields={}
+            size_pair=mart_size_pair(self.schema)
             for k,p in sorted(self.schema.get('properties',{}).items(), key=lambda item: {'aspect_ratio':0,'duration_seconds':1,'duration':1,'resolution':2}.get(item[0],3 if item[0] in audio_fields(self.current) else 4)):
                 if k in ('model','prompt','image','image_url','end_image_url','video_url','audio_url') or k.startswith(('input_','reference_')) or k.endswith('_urls') or 'const' in p:continue
                 if is_duration(k):
@@ -1326,7 +1342,10 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                         w.setItemData(idx,tip,Qt.ToolTipRole)
                 elif isinstance(w,(QSpinBox,QDoubleSpinBox)):w.setMaximumWidth(180)
                 elif isinstance(w,QLineEdit) and not w.property('jsonParameter'):w.setMaximumWidth(360)
-                w.setToolTip(('Auto: provider default; On: request soundtrack; Off: request silent video. '+p.get('description','')) if k in audio_fields(self.current) and w.objectName()=='booleanSetting' else p.get('description',''));self.form.addRow('Duration' if k=='duration_seconds' else k.replace('_',' ').title(),w);self.fields[k]=w
+                w.setToolTip(('Auto: provider default; On: request soundtrack; Off: request silent video. '+p.get('description','')) if k in audio_fields(self.current) and w.objectName()=='booleanSetting' else p.get('description',''))
+                self.fields[k]=w
+                if k not in size_pair:self.form.addRow('Duration' if k=='duration_seconds' else k.replace('_',' ').title(),w)
+            if size_pair:self.add_mart_size(size_pair)
             if self.pending_restore and self.pending_restore.get('model')==mid:
                 restore=self.pending_restore;self.pending_restore=None;self.restore_values(restore.get('settings',{}))
             self.cfg['model']=mid;self.cfg['recent']=[mid]+[x for x in self.cfg.get('recent',[]) if x!=mid][:19];save(self.cfg)
@@ -1363,9 +1382,42 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         def done(rows):
             text='\n'.join(f"Sound {'AUTO' if on is None else 'ON' if on else 'OFF'}: "+(str(redact(q['error'])) if 'error' in q else f"${q.get('cost_usd')} (valid: {q.get('valid')}, within limit: {q.get('within_max_cost')})") for on,q in rows);self.note(text);QMessageBox.information(self,'Audio pricing — validation only',text)
         self.task(work,done)
+    def add_mart_size(self,pair):
+        # Keep native widgets and original types, but expose only one value.
+        group=QWidget()
+        layout=QHBoxLayout(group)
+        layout.setContentsMargins(0,0,0,0)
+        mode=QComboBox()
+        mode.setObjectName('martSizeMode')
+        stack=QStackedWidget()
+        layout.addWidget(mode)
+        layout.addWidget(stack)
+        props=self.schema['properties']
+        for key,label in zip(pair,('Multiplier','Resolution')):
+            mode.addItem(label,key)
+            field=self.fields[key]
+            field.size_mode=mode
+            stack.addWidget(field)
+            if key=='upscale_factor':
+                if isinstance(field,QComboBox):
+                    for i in range(field.count()):
+                        text=field.itemText(i)
+                        if re.fullmatch(r'\d+(?:\.\d+)?',text):field.setItemText(i,text+'×')
+                elif isinstance(field,(QSpinBox,QDoubleSpinBox)):field.setSuffix('×')
+        mode.currentIndexChanged.connect(stack.setCurrentIndex)
+        saved=self.creative_session.get(('mart',self.current['id']),{})
+        required=[k for k in pair if k in self.schema.get('required',[])]
+        default=next((k for k in pair if props[k].get('default') is not None),pair[0])
+        initial=next((k for k in pair if k in saved),default)
+        mode.setCurrentIndex(mode.findData(required[0] if required else initial))
+        mode.setEnabled(not required)
+        mode.currentIndexChanged.connect(self.invalidate)
+        self.form.addRow('Output size',group)
+
     def values(self):
         out={}
         for k,w in self.fields.items():
+            if hasattr(w,'size_mode') and w.size_mode.currentData()!=k:continue
             v=self.duration_widget_value(w) if w.property('durationControl') else w.currentData() if isinstance(w,QComboBox) else w.isChecked() if isinstance(w,QCheckBox) else w.value() if isinstance(w,(QSpinBox,QDoubleSpinBox)) else w.text()
             if w.property('durationControl') and v is None:continue
             if v!='':
@@ -1421,6 +1473,13 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         if f:self.restore_project(Path(f))
     def restore_values(self,values):
         skipped=[]
+        pair=mart_size_pair(self.schema) if self.provider=='mart' else ()
+        selected=[k for k in pair if values.get(k) not in (None,'')]
+        if selected and hasattr(self.fields.get(selected[0]),'size_mode'):
+            mode=self.fields[selected[0]].size_mode
+            if mode.isEnabled():mode.setCurrentIndex(mode.findData(selected[0]))
+            if len(selected)>1:self.note('Saved project contained both sizes. Review Output size before validating.')
+
         for k in audio_fields(self.current or {}):
             if k not in values and k in self.fields:
                 w=self.fields[k];i=w.findData(None)
