@@ -22,6 +22,7 @@ def rate_key(amount,unit,currency='USD'):
 
 def price_info(o,p,m,rate):
     mid=m['id']
+    if p=='dreamina':return 'Live quote',[m['canonical'],'Modes: '+', '.join(m['modes']),'Approve the maximum in Dreamina credits before generating.'],None
     if p=='mart':
         data={**m,**o.model_cache.get(mid,{})}
         v,u=rate(data)

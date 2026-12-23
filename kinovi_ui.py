@@ -1,4 +1,4 @@
-"""Kinovi-specific Studio UI methods. Uses the existing worker and workspace."""
+"""Provider integrations for Kinovi and Dreamina. Uses the existing worker and workspace."""
 import json, math, os, time, uuid, re
 from pathlib import Path
 from urllib.parse import urlparse
@@ -226,3 +226,448 @@ class KinoviUI:
         def work(status):
             a=Kinovi(key).connect();tid=record['response']['taskId'];record['response']=a.poll(tid);record['response']['taskId']=tid;write_json(path,record);return self.kinovi_finish(a,record,path,status)
         self.task(work,self.finished,kind='generation')
+
+# Dreamina Direct. Keep provider integrations in the existing updater file set.
+import shutil, subprocess, tempfile
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QApplication
+from workspace import read_json
+
+def cli(*args):
+    exe=Path.home()/('bin/dreamina-canvas.exe' if os.name=='nt' else '.local/bin/dreamina-canvas')
+    if not exe.is_file():
+        exe=shutil.which('dreamina-canvas',path=os.environ.get('PATH',''))
+    if not exe:
+        raise ValueError('Open Studio → Dreamina setup to install the official CLI.')
+    try:
+        result=subprocess.run([str(exe),'--non-interactive','--format','json',*args],
+            capture_output=True,stdin=subprocess.DEVNULL,timeout=330 if args[:2]==('auth','wait') else 150,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        data=json.loads(result.stdout)
+    except subprocess.TimeoutExpired:
+        raise ValueError('Timed out. Check Dreamina Canvas before trying again.')
+    except (ValueError,OSError):
+        raise ValueError('Could not run Dreamina or read its JSON. Check Studio → Dreamina setup.')
+    if result.returncode or not data.get('ok'):
+        if args[:2] in [('auth','login'),('auth','wait')]:raise ValueError('Sign-in incomplete. Retry Dreamina setup.')
+        err=data.get('error',{})
+        raise ValueError(str(err.get('message','Dreamina command failed.'))+' '+
+            ' '.join(str(d.get('detail','')) for d in err.get('diagnostics',[]))[:350])
+    return data['data']
+
+def prepare(kind,prompt,refs,ratio,duration,model,resolution=None):
+    if not prompt.strip():raise ValueError('Enter a prompt.')
+    if '{{' in prompt:raise ValueError('Use Studio @Image1 style tags instead of raw Canvas references.')
+    keys=any(role!='Reference' for _,role,_ in refs)
+    if keys:
+        if kind!='video' or sorted((k,r) for k,r,_ in refs) not in (
+                [('Image','First frame')],[('Image','First frame'),('Image','Last frame')]):
+            raise ValueError('Use a first image and optional last image alone, or set all roles to Reference.')
+        mode='first_last_frame'
+    elif kind=='image':
+        if any(k!='Image' for k,_,_ in refs):raise ValueError('Use only images for image generation.')
+        mode='i2i' if refs else 't2i'
+    else:mode='m2v' if refs else 't2v'
+    tags={};counts={}
+    for k,role,path in refs:
+        counts[k]=counts.get(k,0)+1
+        tags[f'@{k}{counts[k]}'.lower()]=(role,path)
+    pattern=r'@(?:image|video|audio)\d+\b'
+    for tag in re.findall(pattern,prompt,flags=re.I):
+        if tag.lower() not in tags:raise ValueError('Missing reference '+tag)
+    if keys and re.search(pattern,prompt,flags=re.I):
+        raise ValueError('Describe the motion without numbered tags. Frame roles set the order.')
+    ordered=sorted(tags,key=lambda t:tags[t][0]=='Last frame')
+    def command(ids):
+        translated=re.sub(pattern,lambda m:'{{res:'+ids[m[0].lower()]+'}}',prompt,flags=re.I)
+        args=['node','create',kind,'--title','JUSTJAY Studio','--mode',mode,'--prompt',translated]
+        if ratio:args+=['--ratio',ratio]
+        if model:args+=['--model',model]
+        if resolution:args+=['--resolution',resolution]
+        if kind=='video' and duration:args+=['--duration',str(duration)]
+        for tag in ordered:args+=['--ref','res:'+ids[tag]]
+        return args
+    return mode,[(tag,tags[tag][1]) for tag in ordered],command
+
+def submit(plan,send,progress):
+    mode,files,command=plan
+    for tag,path in files:
+        progress('Checking '+path.name)
+        cli('resource','upload','--file',str(path),'--dry-run')
+    checked=cli(*command({tag:str(uuid.uuid4()) for tag,_ in files}),'--dry-run')
+    if not checked.get('dryRun'):raise ValueError('Local verification unavailable.')
+    if not send:return f'Local check passed • {mode} • {len(files)} files. No uploads. Model access and limits require Dreamina.',None
+    if not cli('auth','status').get('loggedIn'):raise ValueError('Sign in via Studio → Dreamina setup first.')
+    progress('Creating a new Dreamina canvas…')
+    project=str(uuid.uuid4())
+    canvas=cli('canvas','create','JUSTJAY Studio','--project-id',project)
+    url=canvas.get('project',canvas).get('webUrl') or ''
+    if urlparse(url).scheme!='https' or urlparse(url).hostname!='dreamina.capcut.com':url=None
+    try:
+        ids={}
+        for tag,path in files:
+            progress('Uploading '+path.name)
+            upload=cli('resource','upload','--file',str(path),'--project-id',project)
+            ids[tag]=upload['resourceId']
+        progress('Saving draft…')
+        saved=cli(*command(ids),'--project-id',project)
+    except Exception as e:
+        return f'Canvas created. Check it before retrying. Draft unconfirmed. {e}',url
+    node=saved['node']
+    actual=saved.get('mutation',{}).get('effectiveGeneration') or node.get('generation',{})
+    item=dict(project=project,node=node['nodeId'],url=url,kind=node['type'].lower(),
+              settings=' · '.join(str(actual[k])+(' s' if k=='durationSeconds' else '') for k in ('model','ratio','resolution','durationSeconds') if actual.get(k)))
+    progress('Draft saved. Checking the live price…')
+    try:return 'quote',quote(item)
+    except Exception as e:return 'Saved draft. Quote unavailable. '+str(e),url
+
+def node_args(t):
+    return ['--project-id',t['project'],'--node-id',t['node']]
+
+def quote(t):
+    q=cli('node','quote',*node_args(t))
+    items=q.get('items') or []
+    cap=q.get('totalMaxCredits')
+    if (type(cap)!=int or cap<0 or len(items)!=1 or items[0].get('nodeId')!=t['node']
+        or items[0].get('error') or items[0].get('generationDiff')
+        or q.get('confirmable') is False or not isinstance(q.get('draftVersion'),int)):
+        raise ValueError('Could not verify a complete price for these settings. Review the draft in Dreamina.')
+    return dict(t,cap=cap,version=q['draftVersion'],subject=q.get('consumptionSubject'))
+
+def run_once(t,record,manifest,progress):
+    progress('Rechecking draft and credit limit…')
+    if quote(t)!=t:raise ValueError('Price, account or draft changed. Get a new quote.')
+    args=node_args(t)
+    approval=cli('node','confirm',*args,'--credit-ceiling',str(t['cap']))
+    token=approval.get('creditConfirmationToken')
+    if not token or approval.get('creditCeiling')!=t['cap'] or approval.get('consumptionSubject')!=t['subject']:
+        raise ValueError('Dreamina did not confirm this spending limit. Nothing submitted.')
+    ticket={k:t[k] for k in ('project','node','url','kind','cap')}
+    ticket['submit']=record['creation_id']
+    record['dreamina']=ticket
+    record['response']={'status':'Submitting'}
+    dm_stop()
+    write_json(manifest,record)
+    progress('Submitting once to Dreamina…')
+    try:
+        response=cli('node','run',*args,'--submit-id',ticket['submit'],'--credit-token',token)
+        item=response['items'][0]
+        if item.get('submitId')!=ticket['submit'] or item.get('error') or str(item.get('state')).lower()!='accepted':
+            raise ValueError()
+    except Exception:
+        raise ValueError('Submission unconfirmed. Use Resume job or inspect the canvas before starting another job.') from None
+    return finish_dreamina(record,manifest,progress)
+
+def observe(t,output,record,progress):
+    from workspace import publish_new,creation_stem
+    result=cli('operation','status',t['submit'],'--project-id',t['project'])
+    state=str(result.get('state','unknown')).lower()
+    resources=result.get('resources') or []
+    if state in ('pending','running','accepted') and not any(str(x.get('state')).lower()=='failed' for x in resources):
+        return 'watch',dict(t,state=state)
+    if state not in ('succeeded','completed') or len(resources)!=1 or str(resources[0].get('state')).lower()!='succeeded':
+        raise ValueError(f'Dreamina status: {state}. Inspect the canvas or check this job again. No automatic retry.')
+    rid=resources[0]['resourceId']
+    progress('Downloading the completed output…')
+    output.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        cli('resource','download',rid,'--project-id',t['project'],'--output',tmp)
+        files=[p for p in Path(tmp).iterdir() if p.is_file() and not p.is_symlink() and p.stat().st_size]
+        if len(files)!=1:raise ValueError('Unexpected download. Check the original canvas.')
+        src=files[0]
+        if t['kind']=='video':
+            import continuation
+            if src.suffix.lower() not in ('.mp4','.mov','.webm') or continuation.probe(src)[0]<=0:
+                raise ValueError('Could not verify downloaded video.')
+        else:
+            from PySide6.QtGui import QImageReader
+            if src.suffix.lower() not in ('.png','.jpg','.jpeg','.webp') or not QImageReader(str(src)).canRead():
+                raise ValueError('Could not verify downloaded image.')
+        target=output/(creation_stem(output,record['filename_base'],record)+src.suffix.lower())
+        publish_new(src,target)
+    return 'saved',target
+
+
+def dm_stop():
+    if QThread.currentThread().isInterruptionRequested():
+        raise RuntimeError('Stopped waiting. If submitted, Dreamina continues. Use Resume job with the Pending JSON.')
+
+def finish_dreamina(record,manifest,progress):
+    t=record['dreamina']
+    output=Path(record['output_folder'])
+    while True:
+        dm_stop()
+        state,item=observe(t,output,record,progress)
+        if state=='saved':
+            record.update(outputs=[str(item)],completed_at=time.time(),response={'status':'Completed'})
+            write_json(manifest,record)
+            save_creation(item.with_suffix('.json'),record)
+            manifest.unlink(missing_ok=True)
+            return [str(item)],dict(provider='dreamina'),False
+        progress('Dreamina • '+item['state'])
+        record['response']['status']=item['state']
+        write_json(manifest,record)
+        for _ in range(8):
+            dm_stop()
+            time.sleep(1)
+
+def dm_mode(kind,refs):
+    if kind=='image':return 'i2i' if refs else 't2i'
+    if any(role!='Reference' for _,role,_ in refs):return 'first_last_frame'
+    return 'm2v' if refs else 't2v'
+
+def dm_items(kind,rows):
+    supported={'t2v','m2v','first_last_frame'} if kind=='video' else {'t2i','i2i'}
+    models=[]
+    for m in rows:
+        key=m.get('model')
+        if not key:continue
+        modes={v['name']:v for v in m.get('modes',[]) if v.get('name') in supported}
+        if m.get('modes') and not modes:continue
+        models.append(dict(id='dreamina/'+kind+'/'+key,display_name=m.get('displayName') or key,
+                           type=kind,canonical=key,modes=modes))
+    return models
+
+def dm_options(mode):
+    result={}
+    for flag in mode.get('flags',[]):
+        key=flag['flag'].lstrip('-')
+        if key not in ('ratio','resolution','duration'):continue
+        values=flag.get('values') or []
+        if key=='duration':
+            values=[int(v) for v in values if str(v).isdigit()]
+            if not values and 0<flag.get('min',0)<=flag.get('max',0)<=600:
+                values=list(range(math.ceil(flag['min']),int(flag['max'])+1,max(1,int(flag.get('step',1)))))
+        if values:result[key]=values
+    return result
+
+def dm_account():
+    data=cli('auth','account')
+    return data.get('availableCredits',(data.get('credits') or {}).get('available','unknown'))
+
+def dm_load(progress):
+    if not cli('auth','status').get('loggedIn'):
+        raise ValueError('Sign in from Studio → Dreamina setup.')
+    balance=dm_account()
+    models=[]
+    errors=[]
+    for kind in ('video','image'):
+        try:models.extend(dm_items(kind,cli('model','ls','--type',kind,'--refresh')['items']))
+        except Exception as exc:errors.append(str(exc))
+    if not models:raise ValueError('No supported Dreamina models. '+' '.join(errors))
+    return models,balance,errors
+
+class DreaminaUI:
+    def dm_setup(self):
+        box=QMessageBox(self)
+        box.setWindowTitle('Dreamina setup')
+        box.setText('Install Dreamina Canvas CLI once. If already connected, refresh models.')
+        box.setInformativeText('For Windows, copy the official install command and run it in PowerShell. Then sign in through your browser. Studio uses the CLI account and never needs your password.')
+        cmd='irm https://dreamina.capcut.com/canvas-cli/install.ps1 | iex'
+        box.setDetailedText(cmd)
+        copy=box.addButton('Copy command',QMessageBox.ActionRole)
+        login=box.addButton('Sign in',QMessageBox.ActionRole)
+        refresh=box.addButton('Refresh models',QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Close)
+        box.exec()
+        if box.clickedButton()==copy:
+            QApplication.clipboard().setText(cmd)
+            QMessageBox.information(self,'Dreamina setup','Run this in PowerShell, then return to Studio → Dreamina setup → Sign in.\n\n'+cmd)
+        elif box.clickedButton()==login:self.dm_refresh(login=True)
+        elif box.clickedButton()==refresh:self.dm_refresh()
+
+    def dm_refresh(self,login=False,picker=False):
+        if any(k in ('dreamina_refresh','dreamina_picker') for _,k in self.jobs.values()):return
+        if self.provider=='dreamina':
+            self.balance.setText('Signing in…' if login else 'Loading Dreamina…')
+            self.invalidate()
+        def work(status):
+            try:
+                if login:
+                    status('Complete Dreamina authorization in your browser.')
+                    auth=cli('auth','login')
+                    if auth.get('status')=='authorization_required':
+                        cli('auth','wait','--device-code',auth['challenge']['deviceCode'],'--timeout','5m')
+                return dm_load(status)
+            except Exception as exc:return [],None,[str(exc)]
+        def done(result):
+            rows,balance,errors=result
+            self.dm_models=rows
+            self.dm_balance=balance
+            self.dm_error=' '.join(errors)
+            if self.provider=='dreamina':
+                self.balance.setText('Dreamina • '+str(balance)+' credits' if rows else 'Dreamina • Setup')
+                self.dm_filter()
+            if errors:
+                self.note(self.dm_error)
+                if not picker and (login or self.provider!='dreamina'):QMessageBox.warning(self,'Dreamina',self.dm_error)
+        self.task(work,done,'dreamina_picker' if picker else 'dreamina_refresh')
+
+    def dm_refresh_balance(self):
+        def done(balance):
+            self.dm_balance=balance
+            if self.provider=='dreamina':self.balance.setText(f'Dreamina • {balance} credits')
+        self.task(lambda _:dm_account(),done)
+
+    def dm_filter(self):
+        self.models=self.dm_models
+        saved=self.dm_restore or {}
+        mid=saved.get('model') or self.cfg.get('dm_model')
+        self.model.blockSignals(True)
+        self.model.clear()
+        hidden=self.hidden_ids()
+        for m in self.models:
+            if m['id'] not in hidden or self.show_hidden.isChecked() or m['id']==saved.get('model'):
+                self.model.addItem(m['display_name'],m)
+        i=next((i for i in range(self.model.count()) if self.model.itemData(i)['id']==mid),-1)
+        if i<0 and not saved and self.model.count():i=0
+        self.model.setCurrentIndex(i)
+        self.model.blockSignals(False)
+        self.dm_detail()
+        if self.models:self.dm_restore=None
+
+    def dm_detail(self,*_):
+        m=self.model.currentData()
+        self.current=m
+        self.form.clear()
+        self.fields={}
+        self.schema={}
+        self.dm_active_mode=None
+        if not m:
+            self.info.setText('Choose a Dreamina model' if self.models else 'Dreamina • Use Studio → Dreamina setup to connect')
+            self.info.setToolTip(self.dm_error)
+            self.invalidate()
+            return
+        self.cfg['dm_model']=m['id']
+        self.kinovi_save()
+        self.dm_fields()
+        if self.dm_restore and self.dm_restore.get('model')==m['id']:
+            self.restore_values(self.dm_restore.get('settings',{}))
+        self.invalidate()
+
+    def dm_fields(self):
+        m=self.current
+        if not m:return
+        mode=dm_mode(m['type'],self.refs)
+        if self.dm_active_mode==mode:return
+        self.dm_active_mode=mode
+        old=self.values() or self.cfg.get('dm_settings',{}).get(m['id'],{})
+        self.form.clear()
+        self.fields={}
+        spec=m['modes'].get(mode,{})
+        labels={'t2v':'Text to video','m2v':'Multimodal video','first_last_frame':'First / last frame','i2i':'Image reference','t2i':'Text to image'}
+        self.dm_supported=not m['modes'] or mode in m['modes']
+        self.info.setText('Dreamina • '+labels[mode]+(' • Live credits' if self.dm_supported else ' unavailable • Change model or references'))
+        self.info.setToolTip('Supported modes: '+', '.join(labels[k] for k in m['modes']))
+        options=dm_options(spec)
+        if not spec.get('flags'):
+            options={'ratio':['9:16','16:9','1:1','4:5','3:4']}
+            if m['type']=='video':options['duration']=[5,8,10,12,15]
+        for key,title,name in [('ratio','Aspect Ratio','aspect_ratio'),('duration','Duration','duration'),('resolution','Resolution','resolution')]:
+            choices=options.get(key,[])
+            if not choices:continue
+            box=QComboBox()
+            box.addItem('Model default','')
+            for val in choices:box.addItem(str(val)+(' s' if key=='duration' else ''),val)
+            default={'aspect_ratio':'9:16','duration':self.cfg.get('duration_preference',10)}.get(name,'')
+            box.setCurrentIndex(max(0,box.findData(old.get(name,default))))
+            self.fields[name]=box
+            self.form.addRow(title,box)
+            box.currentIndexChanged.connect(self.dm_change)
+        self.invalidate()
+
+    def dm_change(self,*_):
+        if self.provider!='dreamina' or not self.current:return
+        self.cfg.setdefault('dm_settings',{})[self.current['id']]={k:w.currentData() for k,w in self.fields.items()}
+        self.kinovi_save()
+        self.invalidate()
+
+    def dm_price(self):
+        offer=self.dm_offer
+        busy=any(kind in ('dreamina_refresh','quote') for _,kind in self.jobs.values())
+        self.qbtn.setText('Get credit quote' if self.dm_models else 'Dreamina setup')
+        self.qbtn.setEnabled(not busy and not self.active_job and (not self.dm_models or bool(self.current and self.dm_supported)))
+        self.price.setStyleSheet('font-size:16px;color:#a9e5b9')
+        self.price.setText(f"Maximum {offer['cap']} Dreamina credits" if offer else
+                           'Review a live quote before generation' if self.dm_models else 'Connect your Dreamina account')
+        self.gen.setEnabled(bool(offer and not self.active_job and not busy))
+
+    def dm_request(self):
+        prompt=self.cameos.compile().strip()
+        m=self.current
+        v=self.values()
+        refs=list(self.refs)
+        plan=prepare(m['type'],prompt,refs,v.get('aspect_ratio'),v.get('duration'),m['canonical'],v.get('resolution'))
+        spec=m['modes'].get(plan[0],{})
+        if m['modes'] and not spec:raise ValueError('Select a model that supports these references.')
+        rules=spec.get('references') or {}
+        if not rules.get('min',0)<=len(refs)<=rules.get('max',len(refs)):raise ValueError('Reference count outside model limits.')
+        for rule in rules.get('types',[]):
+            n=sum(k.lower()==rule['mediaType'].lower() for k,_,_ in refs)
+            if not rule.get('min',0)<=n<=rule.get('max',n):raise ValueError('Check '+rule['mediaType']+' reference count.')
+        fingerprint=(m['id'],prompt,v,[(k,r,str(p),p.stat().st_size,p.stat().st_mtime_ns) for k,r,p in refs])
+        return plan,fingerprint
+
+    def dm_get_quote(self):
+        if not self.dm_models:return self.dm_setup()
+        if not self.current or self.active_job:return
+        if self.cameos.active() and not self.cameos.review(self,True):return
+        try:plan,key=self.dm_request()
+        except Exception as e:return QMessageBox.warning(self,'Dreamina',str(e))
+        if QMessageBox.question(self,'Dreamina quote',f'Save the prompt and {len(self.refs)} original reference files to a new Dreamina canvas for a live quote? This does not generate.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        self.invalidate()
+        revision=self.revision
+        def done(result):
+            state,t=result
+            self.dm_url=t.get('url') if state=='quote' else t
+            if self.provider!='dreamina' or revision!=self.revision:return self.note('Dreamina draft saved. Settings changed, request a fresh quote.')
+            if state!='quote':return QMessageBox.warning(self,'Dreamina quote',state)
+            self.dm_offer=t
+            self.dm_key=key
+            self.dm_time=time.monotonic()
+            self.note('Dreamina • '+t['settings']+' • maximum '+str(t['cap'])+' credits')
+            self.update_price()
+        self.task(lambda status:submit(plan,True,status),done,'quote')
+
+    def dm_generate(self):
+        t=self.dm_offer
+        if not t or self.active_job:return
+        try:
+            if time.monotonic()-self.dm_time>300 or self.dm_request()[1]!=self.dm_key:
+                raise ValueError('Quote expired or inputs changed. Request another quote.')
+        except Exception as exc:
+            self.invalidate()
+            return QMessageBox.warning(self,'Dreamina',str(exc))
+        message=f"{self.current['display_name']} • {t['settings']}\nGenerate one {t['kind']} for up to {t['cap']} Dreamina credits?"
+        if QMessageBox.question(self,'Approve Dreamina generation',message,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        if self.dm_offer is not t or self.active_job:return
+        project=self.project_data()
+        model=self.current['canonical']
+        name=self.creation_name.text().strip() or 'Dreamina'
+        out=self.output()
+        day=time.strftime('%Y-%m-%d')
+        dest=out/day if self.date_folders.isChecked() else out
+        base=(self.name_template.text() or '{name}').replace('{name}',name).replace('{model}',model).replace('{date}',day)
+        record=dict(provider='dreamina',creation_id=str(uuid.uuid4()),creation_name=name,filename_model=model,
+            output_folder=str(dest),output_root=str(out),filename_base=base,project=project,started_at=time.time(),
+            request=dict(model=model,prompt=self.dm_key[1],maxCredits=t['cap']),references=[str(p) for _,_,p in self.refs])
+        self.invalidate()
+        self.active_title=name+' • Dreamina'
+        self.active_status='Submitting'
+        def work(status):
+            manifest=job_folder(out,'Pending')/(record['creation_id']+'.json')
+            return run_once(t,record,manifest,status)
+        self.task(work,self.take_callback(project),'generation')
+
+    def dm_open_canvas(self):
+        url=getattr(self,'dm_url',None)
+        if not url:return QMessageBox.information(self,'Dreamina','Get a Dreamina quote first to open its canvas.')
+        QDesktopServices.openUrl(QUrl(url))
+
+    def dm_resume(self,record,manifest):
+        ticket=record.get('dreamina',{})
+        if not ticket.get('submit') or not ticket.get('project'):return self.note('Missing Dreamina submission ID.')
+        self.active_title='Dreamina'
+        self.active_status='Checking saved job'
+        self.task(lambda status:finish_dreamina(record,manifest,status),self.finished,'generation')

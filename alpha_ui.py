@@ -57,7 +57,7 @@ def install(o):
            'Refresh models':'BrowserReload','Refresh balance':'BrowserReload'}
     for b in o.shell.sidebar.findChildren(QPushButton):
         if b.text() in icons:
-            b.setIcon(o.style().standardIcon(getattr(QStyle,'SP_'+icons[b.text()])))
+            b.setIcon(app.style().standardIcon(getattr(QStyle,'SP_'+icons[b.text()])))
         if b.text()=='Media library':
             b.setObjectName('libraryLink')
     # Put discovery beside the provider, even with navigation collapsed.
@@ -69,7 +69,7 @@ def install(o):
 
 def hidden_models(cfg,provider):
     # Older releases shared one list between MartLLM and Kinovi.
-    legacy=[] if provider=='vivix' else cfg.get('hidden_models',[])
+    legacy=[] if provider in ('vivix','dreamina') else cfg.get('hidden_models',[])
     return set(cfg.get('hidden_by_provider',{}).get(provider,legacy))
 
 def save_hidden(o,provider,ids):
@@ -96,6 +96,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     bar.addWidget(search,1)
     provider=QComboBox()
     names={'mart':'MartLLM','vivix':'Vivix AI','kinovi':'Kinovi AI'}
+    if hasattr(o,'dm_models'):names['dreamina']='Dreamina Direct'
     for key,name in names.items():
         provider.addItem(name,key)
     provider.insertSeparator(provider.count())
@@ -202,8 +203,10 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     bottom.addWidget(hidden)
     layout.addLayout(bottom)
     keys={'mart':'key','kinovi':'kkey'}
+    if 'dreamina' in names:keys['dreamina']='dm_models'
     retries={}
-    for code,title in [('mart','MartLLM'),('kinovi','Kinovi')]:
+    for code in keys:
+        title='Kinovi' if code=='kinovi' else names[code]
         button=QPushButton('Retry '+title)
         button.setAutoDefault(False)
         panel.insertWidget(panel.indexOf(favorite_button),button)
@@ -211,6 +214,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     def loading(code):
         return any(kind in (code+'_refresh',code+'_picker') for _,kind in getattr(o,'jobs',{}).values())
     def has_key(code):
+        if code=='dreamina':return provider.currentData()=='dreamina'
         return bool(getattr(o,keys[code],''))
     def missing_catalogs():
         rows=catalog()
@@ -219,15 +223,18 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         for code in missing_catalogs():
             if (only is None or code==only) and has_key(code) and not loading(code):
                 if code=='mart':o.load_mart_picker()
+                elif code=='dreamina':o.dm_refresh(picker=True)
                 else:o.load_kinovi_picker()
     def catalog_status(code):
         title=names[code]
+        if code=='dreamina' and not loading(code):return 'Choose Dreamina Direct to load models or use Studio → Dreamina setup.'
         if not has_key(code):return f'Select {title} in the workspace and add your API key.'
         if loading(code):return f'Loading {title} models…'
         return f'{title} returned no models. Check your key or connection and retry.'
     def catalog():
         rows={'mart':o.mart_models,'kinovi':o.kinovi_models,
               'vivix':[dict(id=k,display_name=v,type='video') for k,v in vivix.items()]}
+        if 'dreamina' in names:rows['dreamina']=o.dm_models
         rows[o.provider]=o.models
         return rows
     def details():
@@ -368,7 +375,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         item=listing.currentItem()
         if not item:return
         p,m=item.data(0,Qt.UserRole)
-        if any(kind not in ('kinovi_picker','mart_picker') for _,kind in o.jobs.values()):
+        if any(kind not in ('kinovi_picker','mart_picker','dreamina_picker') for _,kind in o.jobs.values()):
             QMessageBox.information(d,'Studio busy','Wait for the current operation to finish.')
             return
         # Preserve filters whenever the requested row is already available.
@@ -384,6 +391,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             if p==o.provider:o.filter_models()
         if p!=o.provider:
             if p=='kinovi':o.kinovi_selected=m['id']
+            if p=='dreamina':o.cfg['dm_model']=m['id']
             if p=='mart':o.cfg['model']=m['id']
             o.provider_select.setCurrentIndex(o.provider_select.findData(p))
         i=index()
@@ -429,7 +437,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     refresh_timer=QTimer(d)
     refresh_timer.setInterval(350)
     def revision():
-        return (o.provider,id(o.models),len(o.models),id(o.kinovi_models),len(o.kinovi_models),id(o.mart_models),len(o.mart_models),loading("mart"),loading("kinovi"))
+        return (id(getattr(o,"dm_models",None)),loading("dreamina"),o.provider,id(o.models),len(o.models),id(o.kinovi_models),len(o.kinovi_models),id(o.mart_models),len(o.mart_models),loading("mart"),loading("kinovi"))
     request_catalogs()
     last=[revision()]
     def refresh_if_changed():

@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.9.21 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.0 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -182,6 +182,8 @@ def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
     studio_menu=menu('Studio',['Model info','Compare prices','Refresh models','Refresh balance','Vivix rates','API key','Open logs','User guide'])
     top.addWidget(studio_menu)
     import studio_updates
+    studio_menu.menu().addAction('Dreamina setup…',o.dm_setup)
+    studio_menu.menu().addAction('Open Dreamina canvas',o.dm_open_canvas)
     studio_updates.attach(o,studio_menu.menu())
     o.balance.setStyleSheet('color:#7ddcc7;font-weight:600;')
     o.balance.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Preferred)

@@ -5,7 +5,7 @@ if sys.platform == 'win32':
 
 from modern_ui import Shell
 import alpha_ui, workbench, picker, studio_updates
-from kinovi_ui import KinoviUI
+from kinovi_ui import KinoviUI, DreaminaUI
 from creative_defaults import preferred_default, kind as creative_kind
 from kinovi_options import valid_value, duration_spec, duration_metadata
 from duration_settings import DEFAULT_DURATION, is_duration, seconds, match_duration, parse_duration, initial_duration
@@ -437,7 +437,7 @@ class FullscreenPlayer(QDialog):
             self.player.positionChanged.disconnect(self.position);self.player.durationChanged.disconnect(self.duration)
             self.player.setVideoOutput(self.owner.video)
 
-class Window(QMainWindow, KinoviUI):
+class Window(QMainWindow, KinoviUI, DreaminaUI):
     def kinovi_save(self):save(self.cfg)
     def open_user_guide(self):
         path=ROOT/'Docs'/'User-Guide.html'
@@ -447,10 +447,11 @@ class Window(QMainWindow, KinoviUI):
             QMessageBox.warning(self,'User guide','Could not open the guide. Open the HTML file in the Docs folder manually.')
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
+        self.dm_models=[];self.dm_offer=None;self.dm_balance=None;self.dm_error="";self.dm_restore=None;self.dm_supported=False
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.9.21 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.0 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
-        top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");top.addWidget(self.provider_select)
+        top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
         self.browse_button.setObjectName('action')
         self.browse_button.clicked.connect(lambda:alpha_ui.browse(self,VIVIX_MODELS,model_type,rate,model_mode,audio_match))
@@ -622,7 +623,8 @@ class Window(QMainWindow, KinoviUI):
             self._cursor_debug_timer.start(250)
             diagnostic('Cursor diagnostics enabled')
         self.provider_select.currentIndexChanged.connect(self.switch_provider)
-        if self.cfg.get("provider")=="kinovi":self.provider_select.setCurrentIndex(2)
+        if self.cfg.get("provider")=="dreamina":self.provider_select.setCurrentIndex(3)
+        elif self.cfg.get("provider")=="kinovi":self.provider_select.setCurrentIndex(2)
         elif self.cfg.get("provider")=="vivix":self.provider_select.setCurrentIndex(1)
         elif self.key: QTimer.singleShot(0,self.refresh)
     def _inspect_cursor(self):
@@ -714,7 +716,13 @@ class Window(QMainWindow, KinoviUI):
         for w in self.provider_widgets:w.setVisible(new!='vivix')
         for w in (self.mode,self.audio_filter):w.setVisible(new=='mart')
         self.budget_panel.setVisible(new=='mart');self.qbtn.setVisible(new!='vivix');self.balance.setVisible(new!='vivix');self.balance.setText('Not connected');self.qbtn.setText('Validate live price');self.qbtn.setEnabled(True);self.model.blockSignals(False)
-        if new=='vivix':
+        if hasattr(self,'optimize_images'):self.optimize_images.setVisible(new!='dreamina')
+        self.dm_restore=None
+        if new=='dreamina':
+            self.dm_filter()
+            if self.dm_models:self.balance.setText(f'Dreamina • {self.dm_balance} credits')
+            else:self.dm_refresh()
+        elif new=='vivix':
             self.models=[{'id':k,'display_name':v,'type':'video'} for k,v in VIVIX_MODELS.items()];self.model.blockSignals(True)
             for m in self.models:self.model.addItem(m['display_name'],m)
             self.model.setCurrentIndex(max(0,list(VIVIX_MODELS).index(self.cfg['vivix_model']) if self.cfg.get('vivix_model') in VIVIX_MODELS else 0));self.model.blockSignals(False);self.detail()
@@ -854,7 +862,7 @@ class Window(QMainWindow, KinoviUI):
         self.statusBar().showMessage('Generation active — see technical log' if self.active_job else msg)
         diagnostic(msg)
     def invalidate(self,*a):
-        self.revision+=1;self.quoted=None;self.kinovi_quote=None;self.update_price()
+        self.revision+=1;self.dm_offer=None;self.quoted=None;self.kinovi_quote=None;self.update_price()
     def spending_changed(self,*args):
         auto=self.spend_mode.currentData()=='auto'
         self.tolerance.setVisible(auto);self.ceiling.setVisible(auto);self.budget.setVisible(not auto);self.use_budget.setVisible(not auto)
@@ -874,6 +882,7 @@ class Window(QMainWindow, KinoviUI):
         except (ValueError,TypeError):self.available=None
         self.balance.setText('Available $'+str(b.get('available_usd','?')));self.update_price()
     def refresh_balance(self):
+        if self.provider=='dreamina':return self.dm_refresh_balance()
         if self.provider=="kinovi":return self.kinovi_refresh_balance()
         if self.provider=="vivix":return
         if not self.key:return self.settings()
@@ -885,6 +894,7 @@ class Window(QMainWindow, KinoviUI):
             previous=self.quoted;self.budget.setText(str(v));self.quoted=previous;self.update_price()
     def update_price(self,*args):
         self.vivix_rates.setVisible(self.provider=="vivix")
+        if self.provider=='dreamina':return self.dm_price()
         if self.provider=="kinovi":return self.kinovi_update_price()
         if self.provider=="vivix":
             self.price.setStyleSheet('font-size:18px;color:#a9e5b9');valid=True
@@ -933,6 +943,7 @@ class Window(QMainWindow, KinoviUI):
     def task_cleanup(self):
         w=self.sender();self.jobs.pop(w,None);w.deleteLater();self.update_price()
     def settings(self):
+        if self.provider=='dreamina':return self.dm_setup()
         if self.provider=="kinovi":return self.kinovi_settings()
         if self.provider=="vivix":
             k,ok=QInputDialog.getText(self,"Vivix API key","Stored in Windows Credential Manager:",QLineEdit.Password,self.vkey)
@@ -964,6 +975,7 @@ class Window(QMainWindow, KinoviUI):
                 self.mart_models=models
         self.task(work,done,kind='mart_picker')
     def refresh(self):
+        if self.provider=='dreamina':return self.dm_refresh()
         if self.provider=="kinovi":return self.kinovi_refresh()
         if self.provider=="vivix":return
         if not self.key:return self.settings()
@@ -974,6 +986,7 @@ class Window(QMainWindow, KinoviUI):
             data,b=x;self.models=data.get('data',[]) if isinstance(data,dict) else data;self.set_balance(b);self.filter_models()
         self.task(work,done,kind='mart_refresh')
     def compare_prices(self):
+        if self.provider=='dreamina':return self.browse_button.click()
         if self.provider=="kinovi":return self.kinovi_prices()
         if self.provider=="vivix":return
         if not self.models:return self.note('Refresh models first.')
@@ -1062,6 +1075,7 @@ class Window(QMainWindow, KinoviUI):
         save(self.cfg);self.star.setText('★' if mid in f else '☆')
         if self.sort.currentText()=='Favorites':self.filter_models()
     def filter_models(self,*args):
+        if self.provider=='dreamina':return self.dm_filter()
         if self.provider=="kinovi":return self.kinovi_filter()
         if self.provider=="vivix":return
         old=self.model.currentData();mid=old['id'] if old else self.cfg.get('model','');k=self.kind.currentText();mode=self.mode.currentText();query=self.search.text().lower().strip();sort=self.sort.currentText();fav=self.cfg.get('favorites',[]);recent=self.cfg.get('recent',[])
@@ -1084,6 +1098,7 @@ class Window(QMainWindow, KinoviUI):
             self.fields={}
         elif not self.current or self.current['id']!=mid:self.detail()
     def detail(self,*args):
+        if self.provider=='dreamina':return self.dm_detail()
         if self.provider=="kinovi":return self.kinovi_detail()
         if self.provider=="vivix":return self.vivix_detail()
         m=self.model.currentData();self.invalidate()
@@ -1150,6 +1165,7 @@ class Window(QMainWindow, KinoviUI):
     def remember_audio(self,mid,k,on):
         self.cfg.setdefault('audio_preferences',{}).setdefault(mid,{})[k]=on;save(self.cfg)
     def model_info(self):
+        if self.provider=='dreamina':return QMessageBox.information(self,'Dreamina Direct',self.info.text()+'\n'+self.info.toolTip())
         if self.provider=="kinovi":return self.kinovi_info()
         if self.provider=="vivix":return QMessageBox.information(self,"Vivix model",str(self.current)+"\n5–15 seconds; 8 images / 4 videos / 4 audio or keyframes; direct billing.")
         if not self.current or not self.schema:return self.note('Select a model and wait for its schema.')
@@ -1286,8 +1302,12 @@ class Window(QMainWindow, KinoviUI):
             finally:self.cameos.busy=False
             self.cameos.sync();self.invalidate()
             mid=d.get('model');self.pending_restore=None
-            provider='kinovi' if d.get('provider')=='kinovi' else 'vivix' if d.get('provider')=='vivix' or mid in VIVIX_MODELS else 'mart'
-            if provider!=self.provider:self.provider_select.setCurrentIndex({'mart':0,'vivix':1,'kinovi':2}[provider])
+            provider='dreamina' if d.get('provider')=='dreamina' else 'kinovi' if d.get('provider')=='kinovi' else 'vivix' if d.get('provider')=='vivix' or mid in VIVIX_MODELS else 'mart'
+            if provider!=self.provider:self.provider_select.setCurrentIndex({'mart':0,'vivix':1,'kinovi':2,'dreamina':3}[provider])
+            if provider=='dreamina':
+                self.dm_restore=d
+                self.dm_filter()
+                return
             if provider=='kinovi':
                 self.pending_restore=d;self.kind.setCurrentIndex(0);self.sort.setCurrentIndex(0);self.search.clear();self.show_hidden.setChecked(True);self.kinovi_filter()
                 if self.current and self.current['id']==mid and self.schema:self.restore_values(d.get('settings',{}));self.pending_restore=None
@@ -1643,6 +1663,7 @@ class Window(QMainWindow, KinoviUI):
                     if r.get('outputs'):estimated+=est
                     if cost is None:cost=f'~{est:.4f} (est.)'
                 if r.get('provider')=='vivix':prompt=str((req.get('jobs') or [{}])[0].get('prompt',''))
+                if r.get('provider')=='dreamina':cost='Max '+str(req.get('maxCredits','?'))+' credits'
                 if r.get('provider')=='kinovi':cost=str(resp.get('creditsUsed','Unknown'))+' credits'
                 i=table.rowCount();table.insertRow(i)
                 for j,v in enumerate([time.strftime('%Y-%m-%d %H:%M',time.localtime(r.get('started_at',p.stat().st_mtime))),str(r.get('creation_name') or model)+' / '+model,status,str(cost) if cost is not None else 'Unknown',prompt[:180],', '.join(f.name for f in output_paths(p,r))]):
@@ -1703,7 +1724,7 @@ class Window(QMainWindow, KinoviUI):
     def add(self,paths):
         for f in paths:
             try:
-                p=Path(f);k=media_kind(p);limit=float('inf') if self.provider=='kinovi' else 10 if k=='Image' else 50
+                p=Path(f);k=media_kind(p);limit=float('inf') if self.provider in ('kinovi','dreamina') else 10 if k=='Image' else 50
                 if p.stat().st_size>limit*1000000 and (k!="Image" or not self.optimize_images.isChecked()):raise ValueError(f'{p.name}: exceeds {limit} MB upload limit')
                 item=self.library.add(p,k);self.refs.append((k,'Reference',self.library.path(item)));self.note('Reference archived: '+item['name']);
                 if k=="Image" and p.stat().st_size>10000000:self.note("Oversized image archived; upload copy will be optimized during validation.")
@@ -1870,6 +1891,7 @@ class Window(QMainWindow, KinoviUI):
         else:
             self.list.show()
         self.sync_reference_actions()
+        if self.provider=='dreamina':self.dm_fields()
 
     def selected_reference(self):
         rows=self.list.selectedIndexes()
@@ -1954,11 +1976,11 @@ class Window(QMainWindow, KinoviUI):
         d=QDialog(self);d.setWindowTitle('Continue Video');layout=QVBoxLayout(d)
         layout.addWidget(QLabel(f'{Path(source).name} · {duration:.2f}s'+(f' · {ratio}' if ratio else '')))
         method=QComboBox();method.addItem('Economy — final frame','frame');method.addItem('Premium — video tail','video');method.setCurrentIndex(method.findData('frame'));layout.addWidget(method)
-        conflict=bool(story_refs) and self.provider=='vivix'
+        conflict=bool(story_refs) and self.provider in ('vivix','dreamina')
         if conflict:
             method.model().item(0).setEnabled(False)
             method.setCurrentIndex(method.findData('video'))
-            info=QLabel('Vivix Economy uses a first frame alone. Premium keeps story references. Cancel to revise them before continuing.')
+            info=QLabel(('Dreamina' if self.provider=='dreamina' else 'Vivix')+' Economy uses a first frame alone. Premium keeps story references. Cancel to revise them before continuing.')
             info.setWordWrap(True)
             layout.addWidget(info)
         tail=QSpinBox()
@@ -2037,6 +2059,7 @@ class Window(QMainWindow, KinoviUI):
             editor.setEnabled(premium and instructions.isChecked())
             msg='Replaces the previous video. Verify checked images and voice references before generating.' if premium else 'Replaces all references with the final frame as First frame. Vivix keyframe fees are not documented.'
 
+            if self.provider=='dreamina' and not premium:msg='Use the final image as the first frame. Check model support and live credits.'
             if story_refs:
                 msg=f'{len(story_refs)} story references will be merged with the continuation. Review model limits and validate the price in Create.'
             if self.provider=='vivix' and premium and not story_refs:
@@ -2080,7 +2103,7 @@ class Window(QMainWindow, KinoviUI):
             try:self.render_refs()
             finally:self.cameos.busy=False
             if insert:
-                tag='@Image1' if mode=='frame' else '@Video1'
+                tag=('the first frame' if self.provider=='dreamina' else '@Image1') if mode=='frame' else '@Video1'
                 prefix='Continue immediately from '+tag+'. Preserve established identities, wardrobe, environment, lighting, camera geography and ongoing action. Do not replay the preceding footage. Only change details explicitly requested below.'
                 if mode=='video':
                     prefix=header+'SCENE CONTINUITY\nContinue immediately from the final frame of @Video1. Keep each character’s identity, wardrobe, voice, accent and personality consistent. Match the setting, lighting, camera position, eyelines and movement at the cut. Do not replay footage, repeat dialogue or reintroduce characters. Only change details requested below.'
@@ -2385,6 +2408,7 @@ class Window(QMainWindow, KinoviUI):
     def open_output(self):
         if hasattr(self,'last'):QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last)))
     def get_quote(self):
+        if self.provider=='dreamina':return self.dm_get_quote()
         if self.provider=="kinovi":return self.kinovi_get_quote()
         if self.provider=="vivix":return
         if not self.current or not self.schema:return self.note('Select a model with a published parameter schema first.')
@@ -2435,6 +2459,7 @@ class Window(QMainWindow, KinoviUI):
         if '/v1/images/edits' in text and ('edit' in m['id'] or '/v1/images/generations' not in text):return '/v1/images/edits'
         return '/v1/video/generations' if m.get('type')=='video' or '/v1/video/generations' in text else '/v1/images/generations'
     def generate(self):
+        if self.provider=='dreamina':return self.dm_generate()
         if self.provider=="kinovi":return self.kinovi_generate()
         if self.provider=="vivix":return self.generate_vivix()
         if self.active_job or not self.quoted:return
@@ -2543,7 +2568,7 @@ class Window(QMainWindow, KinoviUI):
         return complete
 
     def finished(self,x):
-        self.update_price();files,result,expected=x;self.note('Completed • Kinovi credits '+str(result.get('creditsUsed','unknown'))) if result.get('provider')=='kinovi' else self.note(('Completed • '+vivix_cost_label(result['pricing_estimate']) if result.get('pricing_estimate') else 'Completed • Vivix provider billing') if result.get('provider')=='vivix' else 'Completed • cost '+str(result.get('usage',{}).get('cost_usd','pending/unknown')))
+        self.update_price();files,result,expected=x;self.note('Completed • Dreamina Direct') if result.get('provider')=='dreamina' else self.note('Completed • Kinovi credits '+str(result.get('creditsUsed','unknown'))) if result.get('provider')=='kinovi' else self.note(('Completed • '+vivix_cost_label(result['pricing_estimate']) if result.get('pricing_estimate') else 'Completed • Vivix provider billing') if result.get('provider')=='vivix' else 'Completed • cost '+str(result.get('usage',{}).get('cost_usd','pending/unknown')))
         if files:
             for f in files:
                 try:
@@ -2561,6 +2586,8 @@ class Window(QMainWindow, KinoviUI):
         try:r0=read_json(p)
         except Exception as e:return self.note(str(e))
         if output_paths(p,r0):return self.note('Already downloaded. Open creation instead.')
+        if r0.get('provider')=='dreamina':
+            return self.dm_resume(r0,p)
         if r0.get('provider')=='kinovi':return self.kinovi_resume(r0,p)
         if r0.get('provider')=='vivix':
             if not self.vkey:return self.note('Enter Vivix key before resuming.')
