@@ -460,7 +460,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.9 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.10 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -582,9 +582,18 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             button.setEnabled(False)
             preview_header.addWidget(button)
         self.preview_starting=False
+        self.activity=QPushButton()
+        self.activity.setFixedHeight(55)
+        self.activity.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        self.activity.setStyleSheet('background:#332957;color:#e2fff9;border:1px solid #a48de2;border-radius:8px;font-weight:bold')
+        self.activity.setToolTip('Switch between the running job and your preview')
+        self.activity.clicked.connect(self.toggle_activity)
+        self.activity.hide()
+        r.addWidget(self.activity)
         self.stack=QStackedWidget();self.stack.setMinimumHeight(180);r.addWidget(self.stack,1)
         self.picture=workbench.Screen('Your creations appear here');self.picture.setAlignment(Qt.AlignCenter);self.picture.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored);self.stack.addWidget(self.picture)
         self.video=QVideoWidget();self.video.setAspectRatioMode(Qt.KeepAspectRatio);self.stack.addWidget(self.video)
+        self.comet=workbench.Comet();self.stack.addWidget(self.comet)
         self.original=QPixmap();self.picture.installEventFilter(self);self.video.installEventFilter(self)
         self.player=QMediaPlayer(self);self.audio=QAudioOutput(self);self.player.setAudioOutput(self.audio);self.player.setVideoOutput(self.video)
         self.player.tracksChanged.connect(self.inspect_tracks)
@@ -959,9 +968,23 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if reason:color='#ff9999';msg+='  •  '+reason
             else:self.gen.setEnabled(self.active_job is None)
         self.price.setStyleSheet('font-size:18px;color:'+color);self.price.setText(msg)
+    def toggle_activity(self):
+        if not self.active_job:return
+        if self.stack.currentWidget() is self.comet:
+            self.stack.setCurrentWidget(self.previous_preview)
+        else:
+            self.previous_preview=self.stack.currentWidget()
+            self.player.pause()
+            self.stack.setCurrentWidget(self.comet)
+
     def tick(self):
         if self.active_job:
             elapsed=int(time.monotonic()-self.started);self.job_label.setText(f'{getattr(self,"active_title","Creation")} • {getattr(self,"active_status","Working")} • {elapsed//60:02d}:{elapsed%60:02d} elapsed')
+            status=getattr(self,'active_status','Working')
+            if self.active_job.isInterruptionRequested():status='Stopping wait'
+            width=max(120,self.stack.width()-36)
+            fit=lambda text:self.activity.fontMetrics().elidedText(text,Qt.ElideRight,width).replace('&','&&')
+            self.activity.setText(fit(f'{self.comet.action}  ·  {elapsed//60:02d}:{elapsed%60:02d}  ·  {status}')+'\n'+fit(self.job_detail))
     def stop_polling(self):
         if self.active_job:
             self.active_job.requestInterruption();self.stop_wait.setEnabled(False);self.note('Stop requested; remote job is not canceled. Resume using its manifest.')
@@ -969,11 +992,29 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         if kind=='generation' and self.active_job:return
         w=Worker(fn);self.jobs[w]=(done,kind);w.status.connect(self.note);w.done.connect(self.task_done);w.error.connect(self.task_error);w.finished.connect(self.task_cleanup)
         if kind=='generation':
-            self._last_logged_generation_status=None;self.active_job=w;self.started=time.monotonic();self.stop_wait.setEnabled(True);self.tick();self.update_price()
+            model=str((self.current or {}).get('id',''))
+            if getattr(self,'active_status','') in ('Resuming','Checking saved job'):
+                self.comet.action='Resuming'
+                model=getattr(self,'active_title','Saved job')
+            else:
+                self.comet.action='Upscaling' if 'upscal' in model.lower() else 'Generating'
+            provider={'mart':'MartLLM','kinovi':'Kinovi','vivix':'Vivix','dreamina':'Dreamina'}.get(self.provider,self.provider)
+            self.job_detail=provider+'  ·  '+model
+            if self.provider=='mart' and self.comet.action=='Upscaling':
+                settings=self.values()
+                size=settings.get('resolution')
+                if 'upscale_factor' in settings:size=str(settings['upscale_factor'])+'×'
+                if size:self.job_detail+='  ·  '+str(size)
+            self.activity.show()
+            self.active_job=w
+            self.toggle_activity()
+            self._last_logged_generation_status=None;self.started=time.monotonic();self.stop_wait.setEnabled(True);self.tick();self.update_price()
         if kind=='quote':self.qbtn.setEnabled(False)
         w.start()
     def release_task(self,w):
         if w is self.active_job:
+            if self.stack.currentWidget() is self.comet:self.toggle_activity()
+            self.activity.hide()
             self.active_job=None;self.stop_wait.setEnabled(False);self.job_label.clear()
         if self.jobs[w][1]=='quote':self.qbtn.setEnabled(True)
         self.update_price()
@@ -2372,6 +2413,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.preview_status.setToolTip('Try Open output, or restart Studio with Start-FFmpeg.bat.')
         self.note('Playback error: '+str(message))
     def play(self):
+        if self.stack.currentWidget() is self.comet:self.toggle_activity()
         if self.player.playbackState()==QMediaPlayer.PlayingState:self.player.pause()
         else:self.player.play()
     def media_position(self,pos):
@@ -2388,6 +2430,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
     def fit_picture(self):
         if not self.original.isNull():self.picture.setPixmap(self.original.scaled(self.picture.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation))
     def fullscreen(self):
+        if self.stack.currentWidget() is self.comet:self.toggle_activity()
         if not hasattr(self,'last') or not self.last.is_file():return
         dialog=FullscreenPlayer(self)
         dialog.showFullScreen()

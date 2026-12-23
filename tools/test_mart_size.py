@@ -64,5 +64,40 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,MARTLLM_API_KEY
     except ValueError:pass
     else:raise AssertionError('Accepted conflicting settings')
     assert not studio.mart_size_pair({'properties':{'resolution':{},'scale':{}}})
+    # Exercise the real generation worker without a provider request.
+    import threading
+    w.show()
+    QTest.qWait(100)
+    previous=w.stack.currentWidget()
+    for outcome in ('success','error','stop'):
+        gate=threading.Event()
+        def work(status):
+            status('Generation status: Processing')
+            if not gate.wait(5):raise TimeoutError()
+            if outcome=='error':raise RuntimeError('Offline test failure')
+            if outcome=='stop':raise RuntimeError('Stopped waiting')
+            return True
+        results=[]
+        w.active_status='Submitting'
+        w.task(work,results.append,'generation')
+        try:
+            QTest.qWait(150)
+            w.tick()
+            assert w.comet.isVisible() and w.comet.frames.isActive()
+            assert 'Upscaling' in w.activity.text() and 'Processing' in w.activity.text()
+            assert '1080p' in w.activity.text()
+            frame=w.comet.grab().toImage()
+            QTest.qWait(100)
+            assert frame!=w.comet.grab().toImage()
+            w.activity.click()
+            assert w.stack.currentWidget() is previous and not w.comet.frames.isActive()
+            w.activity.click()
+            if outcome=='stop':w.stop_polling()
+        finally:
+            gate.set()
+            wait()
+        assert results==([True] if outcome=='success' else [])
+        assert not w.comet.frames.isActive() and w.activity.isHidden()
+        assert w.stack.currentWidget() is previous
     w.close()
 print('PASS')

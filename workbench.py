@@ -11,29 +11,7 @@ class Screen(QLabel):
         w,h=self.width(),self.height()
         if w<2 or h<2:return
         p=QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        sky=QLinearGradient(0,0,w*.045,h)
-        for t,col in [(0,'#0c1028'),(.45,'#22204b'),(.57,'#533876'),(.72,'#c87598'),(.81,'#ffc99e'),(1,'#30294b')]:
-            sky.setColorAt(t,QColor(col))
-        p.fillRect(self.rect(),sky)
-        rng=random.Random(82)
-        p.setPen(Qt.NoPen)
-        for _ in range(220):
-            p.setBrush(QColor(216,220,255,rng.randint(40,200)))
-            rad=rng.uniform(.25,1.1)
-            p.drawEllipse(QPointF(rng.random()*w,rng.random()*h*.59),rad,rad)
-        p.setBrush(QColor('#ffddc3'))
-        p.drawEllipse(QPointF(.69*w,.68*h),.087*h,.087*h)
-        for j,color in enumerate(['#694778','#463462','#312651','#201e3e','#111429','#0a0e20']):
-            pts=[QPointF(0,h)]
-            for i in range(301):
-                x=i/300
-                y=.73+j*.063-abs(x-.64)*.45
-                y+=sum(.065*math.sin(x*10*2**k+3.9*j+2*k)/2**k for k in range(6))
-                pts.append(QPointF(x*w,y*h))
-            pts.append(QPointF(w,h))
-            p.setBrush(QColor(color))
-            p.drawPolygon(QPolygonF(pts))
+        landscape(p,w,h)
         p.setPen(QColor('#f3efff'))
         font=QFont('Segoe UI')
         font.setPixelSize(21)
@@ -45,6 +23,90 @@ class Screen(QLabel):
         p.setFont(font)
         p.setPen(QColor('#d7d2ef'))
         p.drawText(QRectF(0,h*.29+34,w,23),Qt.AlignCenter,'Open a creation or generate a new one')
+        p.end()
+
+def landscape(p,w,h):
+    p.setRenderHint(QPainter.Antialiasing)
+    sky=QLinearGradient(0,0,w*.045,h)
+    for t,col in [(0,'#0c1028'),(.45,'#22204b'),(.57,'#533876'),(.72,'#c87598'),(.81,'#ffc99e'),(1,'#30294b')]:
+        sky.setColorAt(t,QColor(col))
+    p.fillRect(QRectF(0,0,w,h),sky)
+    rng=random.Random(82)
+    p.setPen(Qt.NoPen)
+    for _ in range(220):
+        p.setBrush(QColor(216,220,255,rng.randint(40,200)))
+        rad=rng.uniform(.25,1.1)
+        p.drawEllipse(QPointF(rng.random()*w,rng.random()*h*.59),rad,rad)
+    p.setBrush(QColor('#ffddc3'))
+    p.drawEllipse(QPointF(.69*w,.68*h),.087*h,.087*h)
+    for j,color in enumerate(['#694778','#463462','#312651','#201e3e','#111429','#0a0e20']):
+        pts=[QPointF(0,h)]
+        for i in range(301):
+            x=i/300
+            y=.73+j*.063-abs(x-.64)*.45
+            y+=sum(.065*math.sin(x*10*2**k+3.9*j+2*k)/2**k for k in range(6))
+            pts.append(QPointF(x*w,y*h))
+        pts.append(QPointF(w,h))
+        p.setBrush(QColor(color))
+        p.drawPolygon(QPolygonF(pts))
+
+class Comet(QWidget):
+    """Paint the landscape once per size. Animate only while visible."""
+    def __init__(self):
+        super().__init__()
+        from PySide6.QtCore import QTimer
+        self.frames=QTimer(self)
+        self.frames.timeout.connect(self.update)
+        self.sky=QPixmap()
+        self.action='Generating'
+
+    def showEvent(self,event):
+        self.frames.start(40)
+
+    def hideEvent(self,event):
+        self.frames.stop()
+        self.sky=QPixmap()
+
+    def paintEvent(self,event):
+        import time
+        from PySide6.QtGui import QRadialGradient
+        w,h=self.width(),self.height()
+        if self.sky.size()!=self.size():
+            self.sky=QPixmap(self.size())
+            painter=QPainter(self.sky)
+            landscape(painter,w,h)
+            painter.end()
+        p=QPainter(self)
+        p.drawPixmap(0,0,self.sky)
+        p.setRenderHint(QPainter.Antialiasing)
+        t=time.monotonic()
+        x=(t/5%1*1.5-.12)*w
+        y=h*(.13+.08*math.sin(x/w*3))
+        tail=QLinearGradient(x-w*.32,y-23,x,y)
+        tail.setColorAt(0,QColor(145,108,255,0))
+        tail.setColorAt(.68,QColor('#b791ff'))
+        tail.setColorAt(1,QColor('#82ffec'))
+        p.setPen(QPen(tail,2.5))
+        p.drawLine(QPointF(x-w*.32,y-23),QPointF(x,y))
+        glow=QRadialGradient(x,y,22)
+        glow.setColorAt(0,QColor('white'))
+        glow.setColorAt(.16,QColor('#78ffef'))
+        glow.setColorAt(1,QColor(81,222,255,0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(QPointF(x,y),22,22)
+        p.fillRect(0,0,w,3,QColor('#453963'))
+        p.fillRect(QRectF((w*.36)*(1+math.sin(t*2)),0,w*.28,3),QColor('#82ffec'))
+        for offset,size,label in [(0,20,self.action+'…'),(29,13,'Your result will appear here when ready')]:
+            font=QFont('Segoe UI')
+            font.setPixelSize(size)
+            font.setBold(offset==0)
+            p.setFont(font)
+            area=QRectF(0,h*.30+offset,w,27)
+            p.setPen(QColor('#221837'))
+            p.drawText(area.translated(0,1),Qt.AlignCenter,label)
+            p.setPen(QColor('#faf7ff'))
+            p.drawText(area,Qt.AlignCenter,label)
         p.end()
 
 DIALOG_THEME="""
@@ -113,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.9 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.10 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)

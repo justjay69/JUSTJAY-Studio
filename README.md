@@ -1,8 +1,14 @@
 # JUSTJAY Studio
 
-**v0.10.9 Alpha · AI Creative Workspace for Windows**
+**v0.10.10 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## Studio Comet in v0.10.10
+
+During generation or upscaling, the preview shows a comet over the mountains. The banner shows the job, elapsed time and latest status. The moving light indicates activity, not a completion percentage. Click the banner to switch between the previous preview and the animation. Opening another file keeps the banner visible. **Stop waiting** ends local monitoring and leaves the remote job running.
+
+For release checks, run `python tools/test_mart_size.py` with the app dependencies installed. It uses simulated requests for four MartLLM upscalers and tests animation, preview switching, completion, failure and stopping. See **Publishing updates** below for the manifest procedure.
 
 ## MartLLM upscalers
 
