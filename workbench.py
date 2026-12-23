@@ -113,7 +113,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.1 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.2 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -180,6 +180,12 @@ def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
         b.show()
     top.insertWidget(3,menu('Project',['Save Project','Load Project','Open creation','Output folder']))
     studio_menu=menu('Studio',['Model info','Compare prices','Refresh models','Refresh balance','Vivix rates','API key','Open logs','User guide'])
+    o.dm_button=QPushButton('Setup')
+    o.dm_button.setAccessibleName('Dreamina account')
+    o.dm_button.clicked.connect(o.dm_account_action)
+    o.dm_button.hide()
+    o.provider_select.currentIndexChanged.connect(lambda _:o.dm_button.setVisible(o.provider_select.currentData()=='dreamina'))
+    top.insertWidget(top.indexOf(o.provider_select)+1,o.dm_button)
     top.addWidget(studio_menu)
     import studio_updates
     studio_menu.menu().addAction('Dreamina setup…',o.dm_setup)

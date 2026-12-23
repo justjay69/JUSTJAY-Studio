@@ -239,7 +239,7 @@ def cli(*args):
     if not exe.is_file():
         exe=shutil.which('dreamina-canvas',path=os.environ.get('PATH',''))
     if not exe:
-        raise ValueError('Open Studio → Dreamina setup to install the official CLI.')
+        raise FileNotFoundError('Open Studio → Dreamina setup to install the official CLI.')
     try:
         result=subprocess.run([str(exe),'--non-interactive','--format','json',*args],
             capture_output=True,stdin=subprocess.DEVNULL,timeout=330 if args[:2]==('auth','wait') else 150,
@@ -447,8 +447,6 @@ def dm_account():
     return data.get('availableCredits',(data.get('credits') or {}).get('available','unknown'))
 
 def dm_load(progress):
-    if not cli('auth','status').get('loggedIn'):
-        raise ValueError('Sign in from Studio → Dreamina setup.')
     balance=dm_account()
     models=[]
     errors=[]
@@ -459,6 +457,25 @@ def dm_load(progress):
     return models,balance,errors
 
 class DreaminaUI:
+    def dm_account_action(self):
+        if self.dm_state=='Sign in':
+            self.dm_refresh(login=True)
+        else:
+            self.dm_setup()
+
+    def dm_account_state(self,state):
+        self.dm_state=state
+        self.dm_button.setText(state)
+        self.dm_button.setEnabled(state in ('Setup','Sign in','Connected'))
+        self.dm_button.setToolTip({
+            'Sign in':'Authorize Dreamina in your browser',
+            'Connected':'Open Dreamina setup or refresh models',
+            'Signing in…':'Complete Dreamina authorization in your browser',
+            'Checking…':'Checking your Dreamina session',
+        }.get(state,'Open Dreamina setup'))
+        self.dm_button.setStyleSheet('color:#7ddcc7;' if state=='Connected' else
+                                     'background:#7044ce;color:white;' if state=='Sign in' else '')
+
     def dm_setup(self):
         box=QMessageBox(self)
         box.setWindowTitle('Dreamina setup')
@@ -479,25 +496,32 @@ class DreaminaUI:
 
     def dm_refresh(self,login=False,picker=False):
         if any(k in ('dreamina_refresh','dreamina_picker') for _,k in self.jobs.values()):return
+        self.dm_account_state('Signing in…' if login else 'Checking…')
         if self.provider=='dreamina':
-            self.balance.setText('Signing in…' if login else 'Loading Dreamina…')
+            self.balance.setText('Waiting for browser…' if login else 'Loading Dreamina…')
             self.invalidate()
         def work(status):
+            state='Sign in' if login else 'Setup'
             try:
                 if login:
                     status('Complete Dreamina authorization in your browser.')
                     auth=cli('auth','login')
                     if auth.get('status')=='authorization_required':
                         cli('auth','wait','--device-code',auth['challenge']['deviceCode'],'--timeout','5m')
-                return dm_load(status)
-            except Exception as exc:return [],None,[str(exc)]
+                if not cli('auth','status').get('loggedIn'):
+                    return 'Sign in',[],None,['Sign in to Dreamina in the header.']
+                state='Connected'
+                return state,*dm_load(status)
+            except FileNotFoundError as exc:return 'Setup',[],None,[str(exc)]
+            except Exception as exc:return state,[],None,[str(exc)]
         def done(result):
-            rows,balance,errors=result
+            state,rows,balance,errors=result
+            self.dm_account_state(state)
             self.dm_models=rows
             self.dm_balance=balance
             self.dm_error=' '.join(errors)
             if self.provider=='dreamina':
-                self.balance.setText('Dreamina • '+str(balance)+' credits' if rows else 'Dreamina • Setup')
+                self.balance.setText('Dreamina • '+str(balance)+' credits' if rows else 'Refresh models' if state=='Connected' else 'Dreamina')
                 self.dm_filter()
             if errors:
                 self.note(self.dm_error)

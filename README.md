@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.10.1 Alpha · AI Creative Workspace for Windows**
+**v0.10.2 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -15,11 +15,15 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. MartLLM, Vivix and Kinovi use separate API keys.
 
-## Dreamina Direct in v0.10.1 Alpha
+## Dreamina Direct in v0.10.2 Alpha
 
-Start Studio with **Start.bat** and select **Dreamina Direct** in the provider list. Studio reuses the Dreamina Canvas CLI session for your Windows user. If you already connected during private testing, try **Refresh models** first.
+Select **Dreamina Direct** in the provider list. The button beside it shows your connection status. Studio reuses the Dreamina Canvas CLI session for your Windows user.
 
-For first-time setup, open **Studio → Dreamina setup**. If the CLI is missing, choose **Copy command**, review the official Dreamina installer command and run it in PowerShell. Choose **Sign in** and approve access in your browser. Repeat sign-in if the session expires or access is revoked.
+- **Setup** opens installation help. Choose **Copy command**, review the official installer command and run it in PowerShell. Then choose **Sign in** in the setup dialog.
+- **Sign in** starts browser authorization. Approve access there and return to Studio.
+- **Connected** means Dreamina confirmed your sign-in. Click it to open setup or refresh models.
+
+You can also open **Studio → Dreamina setup** at any time. Repeat sign-in if access expires or is revoked.
 
 Choose a model, add your prompt and references, and select **Get credit quote**. Approving this step sends the draft and files to Dreamina. Review the quote, then click **Generate** to approve the maximum credits for this job. Studio checks the price again before submitting. If the quote changes, request a new one. If you lose the connection after submission, use **Resume job** to check the existing request before generating again.
 

@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.10.1",
-  "notes": "Vivix now displays available video credits in the header. Refresh from the Studio menu or automatically after generation.",
+  "version": "0.10.2",
+  "notes": "Dreamina Direct now has Setup, Sign in and Connected beside the provider dropdown.",
   "files": {
     "alpha_ui.py": "2b630026cec32bf7d7256b6cc676a7a08256f70a8e7087b99d8098f3eb9ba010",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
@@ -10,19 +10,19 @@
     "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
     "kinovi.py": "c1a480c0c4279165e4b6dc9694a31d151e3b36f0a8da8596f274a0711cd5534c",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
-    "kinovi_ui.py": "eef7514db0dfc8234e2e403587d9dff061ac440ac69fdd89d220612a536baccb",
+    "kinovi_ui.py": "176da8559c98ad09b922952bb728711ae662066491105332d59a303d2c6ecb84",
     "modern_ui.py": "a558986cc632bf33c036abe9ffe95355d453e89090db1447fd0f7e3848365fb2",
     "optimization.py": "75e142be53d515a33f5c5cd60e4b9938125400d883ef3d1e0aa864c07d684a3d",
     "picker.py": "0721a859a09c1a897ad4f9d6f9897436ca92e228b457fd6b6bb29f22b7e88ad6",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "67aa1c49474764bdef1fe3113dab4d59b73f3d7cb5412882890844f7c512d8ac",
+    "studio.py": "97df12bb6aad741449d51c07e1a1888cf9f09ea6dea2e2598c7f9478071bcd19",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "acea90cc855d879555687b0a35558f32b1f47d02566a92452117f15f5fc21119",
+    "studio_updates.py": "d1541396c9db2e3fd90db53af3721a8ebea101e8c206790741902be35a3d327b",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "7f69c71c64b49027c31172dc1a319d849f5b9e39bed5da49c1e8ea80f5a31a40",
+    "workbench.py": "5d02a6a2d6acc6f5a065ccedc6e95c41b9e0bd5b05eb410fd761e24ef49d5229",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   }
 }

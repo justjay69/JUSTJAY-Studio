@@ -44,6 +44,12 @@ with tempfile.TemporaryDirectory() as tmp:
             if not w.jobs:break
         assert not w.jobs, w.jobs
     wait()
+    assert not w.dm_button.isHidden() and w.dm_button.text()=='Connected'
+    top=w.shell.top
+    assert top.indexOf(w.dm_button)==top.indexOf(w.provider_select)+1
+    with patch.object(w,'dm_setup') as setup:
+        w.dm_button.click()
+        setup.assert_called_once()
     assert w.provider=='dreamina' and len(w.models)==2 and w.current['type']=='video',errors
     assert '120' in w.balance.text()
     w.prompt.setPlainText('Test')
@@ -72,10 +78,29 @@ with tempfile.TemporaryDirectory() as tmp:
     assert record['project']['provider']=='dreamina' and 'secret' not in str(record)
     assert w.library.items and calls.count(('node','run'))==1
     w.provider_select.setCurrentIndex(0)
+    assert w.dm_button.isHidden()
     assert w.provider=='mart' and not w.gen.isEnabled()
     w.restore_project(w.last.with_suffix('.json'))
     wait()
     assert w.provider=='dreamina' and w.current['canonical']=='example'
     assert w.values()['resolution']=='720P'
+    with patch.object(d,'cli',side_effect=FileNotFoundError('missing')):
+        w.dm_refresh();wait()
+        assert w.dm_button.text()=='Setup'
+    with patch.object(d,'cli',return_value={'loggedIn':False}):
+        w.dm_refresh();wait()
+        assert w.dm_button.text()=='Sign in'
+    def authorize(*args):
+        if args[:2]==('auth','login'):
+            return {'status':'authorization_required','challenge':{'deviceCode':'test'}}
+        if args[:2]==('auth','wait'):return {}
+        return fake(*args)
+    with patch.object(d,'cli',side_effect=authorize) as auth:
+        w.dm_button.click()
+        assert not w.dm_button.isEnabled()
+        wait()
+        assert w.dm_button.text()=='Connected' and w.dm_button.isEnabled()
+        assert [x.args[:2] for x in auth.call_args_list][:3]==[('auth','login'),('auth','wait'),('auth','status')]
+    assert not errors,errors
     w.close()
  print('PASS')
