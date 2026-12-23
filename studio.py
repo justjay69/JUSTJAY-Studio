@@ -968,6 +968,10 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if reason:color='#ff9999';msg+='  •  '+reason
             else:self.gen.setEnabled(self.active_job is None)
         self.price.setStyleSheet('font-size:18px;color:'+color);self.price.setText(msg)
+    def refresh_empty_preview_label(self):
+        if not getattr(self,'last',None):
+            self.filename.setText('Generation in progress' if self.active_job else 'No media loaded')
+
     def toggle_activity(self):
         if not self.active_job:return
         if self.stack.currentWidget() is self.comet:
@@ -1007,6 +1011,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                 if size:self.job_detail+='  ·  '+str(size)
             self.activity.show()
             self.active_job=w
+            self.refresh_empty_preview_label()
             self.toggle_activity()
             self._last_logged_generation_status=None;self.started=time.monotonic();self.stop_wait.setEnabled(True);self.tick();self.update_price()
         if kind=='quote':self.qbtn.setEnabled(False)
@@ -1016,6 +1021,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if self.stack.currentWidget() is self.comet:self.toggle_activity()
             self.activity.hide()
             self.active_job=None;self.stop_wait.setEnabled(False);self.job_label.clear()
+            self.refresh_empty_preview_label()
         if self.jobs[w][1]=='quote':self.qbtn.setEnabled(True)
         self.update_price()
     def task_done(self,x):
@@ -2613,7 +2619,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.original=QPixmap()
         self.picture.setText('Your creations appear here')
         self.stack.setCurrentWidget(self.picture)
-        self.filename.setText('No media loaded')
+        self.refresh_empty_preview_label()
         self.filename.setToolTip('')
         self.delete_view.setText('Delete…')
         self.preview_status.clear()

@@ -77,6 +77,9 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,MARTLLM_API_KEY
             if outcome=='error':raise RuntimeError('Offline test failure')
             if outcome=='stop':raise RuntimeError('Stopped waiting')
             return True
+        if outcome=='error':
+            w.last=source
+            w.filename.setText(source.name)
         results=[]
         w.active_status='Submitting'
         w.task(work,results.append,'generation')
@@ -86,16 +89,22 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,MARTLLM_API_KEY
             assert w.comet.isVisible() and w.comet.frames.isActive()
             assert 'Upscaling' in w.activity.text() and 'Processing' in w.activity.text()
             assert '1080p' in w.activity.text()
+            assert w.filename.text()==(source.name if outcome=='error' else 'Generation in progress')
             frame=w.comet.grab().toImage()
             QTest.qWait(100)
             assert frame!=w.comet.grab().toImage()
             w.activity.click()
             assert w.stack.currentWidget() is previous and not w.comet.frames.isActive()
             w.activity.click()
-            if outcome=='stop':w.stop_polling()
+            if outcome=='stop':
+                w.clear_preview()
+                assert w.filename.text()=='Generation in progress'
+                w.stop_polling()
         finally:
             gate.set()
             wait()
+        assert w.filename.text()==(source.name if outcome=='error' else 'No media loaded')
+        if outcome=='error':w.clear_preview()
         assert results==([True] if outcome=='success' else [])
         assert not w.comet.frames.isActive() and w.activity.isHidden()
         assert w.stack.currentWidget() is previous
