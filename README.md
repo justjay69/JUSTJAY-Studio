@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.10.4 Alpha · AI Creative Workspace for Windows**
+**v0.10.5 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -233,7 +233,9 @@ Close Studio and back up your installation. Extract the updated application file
 ## Getting started
 
 1. Select MartLLM, Vivix AI or Kinovi AI from the provider selector.
-2. Click **Studio → API key** to configure that provider. Refresh models and balance where supported.
+2. Click **Studio → API key** to configure that provider. Open **Choose a model** to check rates. Use **Refresh models** at the bottom of that window to reload the selected catalog early.
+
+   Studio caches catalogs and model settings locally for seven days. The next use after expiry triggers a background refresh. Missing durations can load as you browse or sort. Kinovi public rates and MartLLM list prices update in the background when you open the picker. MartLLM supplies prices with the catalog, so only pricing changes are applied between full refreshes. Dreamina uses live quotes and Vivix uses configured rates. Always validate the price before generating.
 3. Choose a model, enter a prompt and attach any supported references.
 4. Configure the available model settings, such as duration, resolution, aspect ratio or audio.
 5. Review pricing and validate live costs where supported. Confirm the paid generation.

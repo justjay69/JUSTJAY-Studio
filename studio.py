@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from workspace import batch_suffix, Library, write_json, publish_new, save_creation, read_json, output_paths, find_manifest, creation_stem, job_folder, move_job, copy_creation, safe_name
 from urllib.parse import quote, urlparse, urljoin
 import requests, keyring, jsonschema
-from PySide6.QtCore import Qt, QEvent, QThread, Signal, QUrl, QTimer, QSize, QStringListModel, qInstallMessageHandler
+from PySide6.QtCore import Qt, QSignalBlocker, QEvent, QThread, Signal, QUrl, QTimer, QSize, QStringListModel, qInstallMessageHandler
 from PySide6.QtGui import QPixmap, QDesktopServices, QTextCursor, QIcon, QStandardItem, QStandardItemModel, QImageReader, QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QPainter, QShortcut, QKeySequence, QCursor
 from PySide6.QtWidgets import *
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaMetaData
@@ -117,17 +117,6 @@ def pricing_text(m):
         if 'usd' in r:parts.append(f"{r.get('resolution')}: ${r['usd']:g}/{u}")
     if 'routes' in p:parts.append(f"{p['routes']} routes")
     return '  |  '.join(parts)
-def load_schema_cache():
-    try:
-        d=json.loads((ROOT/'model_schemas.json').read_text(encoding='utf-8'))
-        return {k:v['schema'] for k,v in d.items() if v.get('schema_version')==2 and time.time()-v['time']<86400 and isinstance(v['schema'],dict)}
-    except (OSError,ValueError,TypeError,KeyError,AttributeError):return {}
-def cache_schema(mid,d):
-    path=ROOT/'model_schemas.json'
-    try:old=json.loads(path.read_text(encoding='utf-8'))
-    except (OSError,ValueError):old={}
-    if not isinstance(old,dict):old={}
-    old[mid]={'time':time.time(),'schema':d,'schema_version':2};write_json(path,old)
 def load():
     try: return json.loads(SET.read_text())
     except (OSError,ValueError): return {}
@@ -161,7 +150,7 @@ def schema_of(m):
     return s if isinstance(s,dict) else {}
 def mart_reference_schema(api,model,schema,refs,status):
     # Always check the current contract for reference-video quotes. Cached
-    # capabilities can become stale even within their normal 24-hour lifetime.
+    # capabilities can become stale even within their normal cache lifetime.
     if not any(kind=='Video' for kind,_,_ in refs):return schema
     status('MartLLM: fetching live reference-video schema for '+model)
     detail=api.call('GET','/v1/models/'+quote(model,safe='/'),headers={'Cache-Control':'no-cache'})
@@ -446,10 +435,16 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
             QMessageBox.warning(self,'User guide','Could not open the guide. Open the HTML file in the Docs folder manually.')
     def __init__(self):
-        super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
+        super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache={}; self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.dm_models=[];self.dm_offer=None;self.dm_balance=None;self.dm_error="";self.dm_restore=None;self.dm_supported=False
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.4 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.dm_store=picker.ModelStore(ROOT,'dreamina','cli')
+        self.catalogs={}
+        self.catalog_status={}
+        self.duration_limits={}
+        for code in ('mart','kinovi'):
+            self.reset_catalog(code)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.5 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -626,7 +621,10 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         if self.cfg.get("provider")=="dreamina":self.provider_select.setCurrentIndex(3)
         elif self.cfg.get("provider")=="kinovi":self.provider_select.setCurrentIndex(2)
         elif self.cfg.get("provider")=="vivix":self.provider_select.setCurrentIndex(1)
-        elif self.key: QTimer.singleShot(0,self.refresh)
+        elif self.key:
+            self.models=self.mart_models
+            self.filter_models()
+            self.refresh()
     def _inspect_cursor(self):
         widget=QApplication.widgetAt(QCursor.pos())
         if widget is None:return
@@ -720,7 +718,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.dm_restore=None
         if new=='dreamina':
             self.dm_filter()
-            if self.dm_models:self.balance.setText(f'Dreamina • {self.dm_balance} credits')
+            if self.dm_models and self.dm_store.fresh():self.balance.setText(f'Dreamina • {self.dm_balance} credits')
             else:self.dm_refresh()
         elif new=='vivix':
             self.refresh_balance()
@@ -729,7 +727,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             self.model.setCurrentIndex(max(0,list(VIVIX_MODELS).index(self.cfg['vivix_model']) if self.cfg.get('vivix_model') in VIVIX_MODELS else 0));self.model.blockSignals(False);self.detail()
         elif new=='kinovi':
             self.models=self.kinovi_models;self.kinovi_filter()
-            if self.kkey:self.kinovi_refresh()
+            if self.kkey:self.refresh()
         else:
             self.models=self.mart_models;self.pending_restore={'model':self.cfg.get('model'),'settings':{k:v for k,v in self.cfg.get('mart_settings',{}).items() if not is_duration(k)}};self.filter_models()
             if self.key:self.refresh()
@@ -883,7 +881,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         except (ValueError,TypeError):self.available=None
         self.balance.setText('Available $'+str(b.get('available_usd','?')));self.update_price()
     @staticmethod
-    def fetch_duration_limit(provider,model,key):
+    def fetch_duration_limit(provider,model,key,store=None,stamp=None):
         from duration_settings import max_duration
         from kinovi import Kinovi
         mid=model['id']
@@ -891,7 +889,10 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             detail=API(key).call('GET','/v1/models/'+quote(mid,safe='/'))
         else:
             detail=Kinovi(key).connect().call('get_model_params',modelId=mid)
-        return max_duration(provider,model,detail)
+        value=max_duration(provider,model,detail)
+        if store is None:return value
+        store.save_detail(mid,detail,stamp)
+        return value,detail,stamp
 
     def refresh_balance(self):
         if self.provider=='dreamina':return self.dm_refresh_balance()
@@ -978,7 +979,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if ok and k.strip():self.vkey=k.strip();keyring.set_password(VIVIX_SERVICE,"api",self.vkey);self.invalidate();self.refresh_balance()
             return
         k,ok=QInputDialog.getText(self,'MartLLM API key','Key stays in Windows credential storage:',QLineEdit.Password,self.key)
-        if ok and k.strip():self.key=k.strip();keyring.set_password(SERVICE,'api',self.key);self.cache.clear();self.model_cache.clear();self.available=None;self.invalidate();self.refresh()
+        if ok and k.strip():self.key=k.strip();keyring.set_password(SERVICE,'api',self.key);self.cache.clear();self.reset_catalog("mart");self.current=None;self.filter_models();self.available=None;self.invalidate();self.refresh()
     def output(self):
         p=Path(self.cfg.get('output',str(ROOT/'Output')));p.mkdir(parents=True,exist_ok=True);return p
     def folder(self):
@@ -1002,17 +1003,102 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if key==self.key and self.provider!='mart' and not self.mart_models:
                 self.mart_models=models
         self.task(work,done,kind='mart_picker')
+    def reset_catalog(self,code):
+        mart=code=='mart'
+        store=picker.ModelStore(ROOT,code,self.key if mart else self.kkey)
+        self.catalogs[code]=store
+        setattr(self,code+'_models',store.rows)
+        if mart:self.model_cache=store.details
+        else:self.kinovi_contracts=store.details
+        if self.provider==code:self.models=store.rows
+        self.clear_limits(code)
+
+    def clear_limits(self,code):
+        for key in list(self.duration_limits):
+            if key[0]==code:self.duration_limits.pop(key)
+
     def refresh(self):
-        if self.provider=='dreamina':return self.dm_refresh()
-        if self.provider=="kinovi":return self.kinovi_refresh()
-        if self.provider=="vivix":return
-        if not self.key:return self.settings()
-        a=API(self.key)
-        def work(s):return a.call('GET','/v1/models?type=image,video'),a.call('GET','/v1/balance')
-        def done(x):
-            if a.key!=self.key or self.provider!="mart":return
-            data,b=x;self.models=data.get('data',[]) if isinstance(data,dict) else data;self.set_balance(b);self.filter_models()
-        self.task(work,done,kind='mart_refresh')
+        if self.provider=='dreamina':return self.dm_refresh(force=True)
+        if self.provider=='vivix':return
+        self.sync_catalog(self.provider)
+        self.refresh_balance()
+
+    def sync_catalog(self,code,force=False,prices=False):
+        from kinovi import Kinovi,attach_public_rates,public_rates
+        store=self.catalogs[code]
+        full=force or not store.fresh()
+        if not full and not prices:return
+        key=self.key if code=='mart' else self.kkey
+        if not key or getattr(store,'busy',False):return
+        store.busy=True
+        self.catalog_status[code]='Refreshing models…' if full else 'Updating rates…'
+        stamp=time.time() if full else store.stamp
+        def work(status):
+            try:
+                warning=''
+                if code=='mart':
+                    data=API(key).call('GET','/v1/models?type=image,video',headers={'Cache-Control':'no-cache'})
+                    rows=data.get('data') if isinstance(data,dict) else data
+                    if not isinstance(rows,list) or not rows or not all(isinstance(m,dict) and isinstance(m.get('id'),str) and m['id'] for m in rows):
+                        raise ValueError('Empty or invalid catalog')
+                    if not full:
+                        rates={m['id']:m.get('pricing') or {} for m in rows}
+                        rows=[dict(m,pricing=rates.get(m['id'],{})) for m in store.rows]
+                else:
+                    rows=Kinovi(key).connect().catalog() if full else [dict(m) for m in store.rows]
+                    if not rows:raise ValueError('Empty catalog')
+                    rates=public_rates()
+                    if rates:attach_public_rates(rows,rates)
+                    else:
+                        warning='Price refresh failed'
+                        old={m['id']:m['_public_rate'] for m in store.rows if '_public_rate' in m}
+                        for m in rows:
+                            if m['id'] in old:m['_public_rate']=old[m['id']]
+                if not full and rows==store.rows:return [],warning
+                if not store.save(rows,full,stamp):warning='Could not save model cache'
+                return rows,warning
+            except Exception:
+                return [],'Model refresh failed' if full else 'Price refresh failed'
+        def done(result):
+            store.busy=False
+            if self.catalogs[code] is not store:return
+            rows,warning=result
+            self.catalog_status[code]=warning
+            if warning:self.note(code+' • '+warning)
+            if not rows:return
+            if full:
+                store.details.clear()
+                self.clear_limits(code)
+            store.rows,store.stamp=rows,stamp
+            setattr(self,code+'_models',rows)
+            if self.provider!=code:return
+            self.models=rows
+            if full:
+                self.remember_creative_settings()
+                self.current=None
+                self.filter_models()
+                return
+            # Update combo data without firing selection changes or rebuilding controls.
+            by_id={m['id']:m for m in rows}
+            hidden=self.hidden_ids()
+            with QSignalBlocker(self.model):
+                for i in range(self.model.count()):
+                    mid=(self.model.itemData(i) or {}).get('id')
+                    if mid in by_id:
+                        self.model.setItemData(i,by_id[mid])
+                        if code=='mart':
+                            v,u=rate(by_id[mid])
+                            label=('[Hidden] ' if mid in hidden else '')+model_name(by_id[mid])
+                            self.model.setItemText(i,label+(f'  |  ${v:g}/{u}' if v is not None else ''))
+            if self.current and self.current['id'] in by_id:
+                row=by_id[self.current['id']]
+                if code=='mart':
+                    self.current['pricing']=row['pricing']
+                    self.info.setToolTip(pricing_text(self.current))
+                    self.info.setText(picker.prices(self,'mart',self.current,rate)[0]+'    ·    Audio: '+str(audio_cap(self.current))+'    ·    Click model for rates')
+                else:self.current=row
+                self.update_price()
+        self.task(work,done,kind=code+'_picker')
     def compare_prices(self):
         if self.provider=='dreamina':return self.browse_button.click()
         if self.provider=="kinovi":return self.kinovi_prices()
@@ -1136,15 +1222,18 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.schema={};self.current=m;self.fields={};
         self.form.clear()
         self.info.setToolTip('');self.info.setText('Loading model settings…')
+        store=self.catalogs['mart'];stamp=store.stamp
         mid=m['id'];a=API(self.key);self.star.setText('★' if mid in self.cfg.get('favorites',[]) else '☆')
         def done(d):
-            if self.provider!='mart' or not self.current or self.current['id']!=mid or self.key!=a.key:return
-            self.invalidate();self.schema=schema_of(d);self.current={**m,**d};self.model_cache[mid]=d;self.picker_sync()
+            if self.provider!='mart' or not self.current or self.current['id']!=mid or self.key!=a.key or store.stamp!=stamp:return
+            if mid not in self.model_cache:store.save_detail(mid,d,stamp)
+            self.invalidate();self.schema=schema_of(d);self.current={**m,**d};self.model_cache[mid]=d
+            row=self.model.currentData() or m
+            if 'pricing' in row:self.current['pricing']=row['pricing']
+            self.picker_sync()
             self.info.setToolTip(pricing_text(self.current))
             summary=picker.prices(self,'mart',self.current,rate)[0]
             self.info.setText(summary+'    ·    Audio: '+str(audio_cap(self.current))+'    ·    Click model for rates')
-            try:cache_schema(mid,d)
-            except OSError:pass
             self.form.clear()
             self.fields={}
             for k,p in sorted(self.schema.get('properties',{}).items(), key=lambda item: {'aspect_ratio':0,'duration_seconds':1,'duration':1,'resolution':2}.get(item[0],3 if item[0] in audio_fields(self.current) else 4)):

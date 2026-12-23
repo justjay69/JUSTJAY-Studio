@@ -1,4 +1,6 @@
 """Presentation helpers. Never request a quote or create a task."""
+import json, sqlite3, time
+from contextlib import closing, contextmanager
 import math
 from PySide6.QtCore import Qt,QTimer
 from PySide6.QtWidgets import QSizePolicy
@@ -25,6 +27,7 @@ def price_info(o,p,m,rate):
     if p=='dreamina':return 'Live quote',[m['canonical'],'Modes: '+', '.join(m['modes']),'Approve the maximum in Dreamina credits before generating.'],None
     if p=='mart':
         data={**m,**o.model_cache.get(mid,{})}
+        if 'pricing' in m:data['pricing']=m['pricing']
         v,u=rate(data)
         prefix=f'${v:g}/{u}' if v is not None else 'Live quote'
         detail=[]
@@ -120,3 +123,58 @@ def setup(o,l,mr):
     o.button_watch=Watch(o)
     o.browse_button.installEventFilter(o.button_watch)
     o.picker_sync()
+
+
+class ModelStore:
+    """One catalog timestamp per account. Rate updates never extend its life."""
+    week = 7 * 86400
+
+    def __init__(self, root, provider, key):
+        import hashlib
+        self.path = root / 'model-cache.sqlite3'
+        self.scope = provider + ':' + hashlib.sha256(key.encode()).hexdigest()
+        self.stamp, self.rows, self.details = 0, [], {}
+        if not key:return
+        try:
+            with self.connection() as db:
+                record = db.execute('SELECT stamp,rows FROM catalogs WHERE scope=?',(self.scope,)).fetchone()
+                if record:
+                    stamp,raw = record
+                    rows = json.loads(raw)
+                    details = {mid:json.loads(data) for mid,data in db.execute(
+                        'SELECT mid,data FROM details WHERE scope=?',(self.scope,))}
+                    if isinstance(rows,list) and all(isinstance(m,dict) and m.get('id') for m in rows):
+                        self.stamp,self.rows,self.details = stamp,rows,details
+        except (sqlite3.Error,ValueError,TypeError):
+            pass
+
+    @contextmanager
+    def connection(self):
+        with closing(sqlite3.connect(self.path,timeout=.25)) as db, db:
+            db.execute('CREATE TABLE IF NOT EXISTS catalogs(scope TEXT PRIMARY KEY,stamp REAL,rows TEXT)')
+            db.execute('CREATE TABLE IF NOT EXISTS details(scope TEXT,mid TEXT,data TEXT,PRIMARY KEY(scope,mid))')
+            yield db
+
+    def fresh(self):
+        return bool(self.rows and 0 <= time.time()-self.stamp < self.week)
+
+    def save(self,rows,full,stamp):
+        try:
+            with self.connection() as db:
+                if full:
+                    db.execute('DELETE FROM details WHERE scope=?',(self.scope,))
+                    db.execute('INSERT OR REPLACE INTO catalogs VALUES(?,?,?)',(self.scope,stamp,json.dumps(rows)))
+                else:
+                    db.execute('UPDATE catalogs SET rows=? WHERE scope=? AND stamp=?',(json.dumps(rows),self.scope,stamp))
+        except (sqlite3.Error,ValueError,TypeError):
+            return False
+        return True
+
+    def save_detail(self,mid,detail,stamp):
+        if not isinstance(detail,dict):return
+        try:
+            with self.connection() as db:
+                db.execute('INSERT OR REPLACE INTO details SELECT scope,?,? FROM catalogs WHERE scope=? AND stamp=?',
+                           (mid,json.dumps(detail),self.scope,stamp))
+        except (sqlite3.Error,ValueError,TypeError):
+            pass

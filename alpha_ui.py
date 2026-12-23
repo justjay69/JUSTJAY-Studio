@@ -212,6 +212,9 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     footer.setWordWrap(True)
     bottom=QHBoxLayout()
     bottom.addWidget(footer,1)
+    refresh_models=QPushButton('Refresh models')
+    refresh_models.setToolTip('Reload the selected provider’s catalog now. Catalogs refresh automatically after seven days.')
+    bottom.addWidget(refresh_models)
     bottom.addWidget(hidden)
     layout.addLayout(bottom)
     keys={'mart':'key','kinovi':'kkey'}
@@ -231,7 +234,19 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     def missing_catalogs():
         rows=catalog()
         return [code for code in keys if provider.currentData() in (code,'') and not rows[code]]
-    def request_catalogs(only=None):
+    checked=set()
+    def refresh_scope():
+        return [c for c in keys if provider.currentData() in (c,'') and has_key(c)]
+    def request_catalogs(only=None,force=False):
+        if hasattr(o,'sync_catalog'):
+            for code in refresh_scope():
+                if only and code!=only:continue
+                if not force and not only and code in checked:continue
+                checked.add(code)
+                if code=='dreamina':
+                    if force or not o.dm_models or not o.dm_store.fresh():o.dm_refresh(picker=True,force=force)
+                else:o.sync_catalog(code,force=force,prices=True)
+            return
         for code in missing_catalogs():
             if (only is None or code==only) and has_key(code) and not loading(code):
                 if code=='mart':o.load_mart_picker()
@@ -368,7 +383,14 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             value=None
             try:
                 value=future.result()
-                if value is not None:o.duration_limits[key]=value
+                if isinstance(value,tuple):
+                    value,detail,stamp=value
+                    store=o.catalogs[key[0]]
+                    if stamp!=store.stamp:
+                        attempted.discard(key)
+                        continue
+                    store.details[key[1]]=detail
+                o.duration_limits[key]=value
             except Exception:
                 # A failed detail request is unknown, never a zero-second limit.
                 pass
@@ -395,7 +417,9 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             key=item.model_key
             if key not in missing_limits or key in pending:continue
             p,m=item.data(0,Qt.UserRole)
-            pending[key]=pool.submit(o.fetch_duration_limit,p,m,getattr(o,keys[p]))
+            store=getattr(o,'catalogs',{}).get(p)
+            extra=(store,store.stamp) if store else ()
+            pending[key]=pool.submit(o.fetch_duration_limit,p,m,getattr(o,keys[p]),*extra)
             if len(pending)>=2:break
     def fill(*_):
         missing_limits.clear()
@@ -471,11 +495,15 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     def update_footer():
         column=sort.currentIndex()//2
         missing=missing_catalogs()
+        refresh_models.setEnabled(bool(refresh_scope()) and not any(loading(c) for c in refresh_scope()))
         for code,button in retries.items():
             button.setVisible(code in missing and has_key(code) and not loading(code))
         messages=[str(listing.topLevelItemCount())+' models']
         if column==3:messages.append('Rates grouped by currency and unit. Live quotes last.')
         messages.extend(catalog_status(code) for code in missing)
+        for c in refresh_scope():
+            msg=getattr(o,'catalog_status',{}).get(c)
+            if msg and c not in missing:messages.append(names[c]+' '+msg)
         footer.setText('    ·    '.join(messages))
     def apply(*_):
         item=listing.currentItem()
@@ -544,12 +572,46 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     refresh_timer.setInterval(350)
     def revision():
         return (id(getattr(o,"dm_models",None)),loading("dreamina"),o.provider,id(o.models),len(o.models),id(o.kinovi_models),len(o.kinovi_models),id(o.mart_models),len(o.mart_models),loading("mart"),loading("kinovi"))
+    def reload_models():
+        request_catalogs(force=True)
+        last[0]=revision()
+        update_footer()
+    refresh_models.clicked.connect(reload_models)
     request_catalogs()
+    stamps={c:v.stamp for c,v in getattr(o,'catalogs',{}).items()}
     last=[revision()]
     def refresh_if_changed():
         if last[0]!=revision():
+            previous=last[0]
             last[0]=revision()
+            # When only prices changed, keep the existing rows and selection.
+            stores=getattr(o,'catalogs',{})
+            if stores and previous[:3]==last[0][:3] and all(stamps[c]==v.stamp for c,v in stores.items()):
+                if previous[3:9]==last[0][3:9]:
+                    update_footer()
+                    return
+                if sort.currentIndex()//2!=3:
+                    latest={(c,m['id']):m for c,store in stores.items() for m in store.rows}
+                    for i in range(listing.topLevelItemCount()):
+                        item=listing.topLevelItem(i)
+                        m=latest.get(item.model_key)
+                        if m is None:continue
+                        c=item.model_key[0]
+                        shown=prices(o,c,m,rate)[0]
+                        if shown!=item.text(3) or item.data(0,Qt.UserRole)[1]!=m:
+                            item.setText(3,shown)
+                            item.setData(0,Qt.UserRole,(c,m))
+                    details()
+                    update_footer()
+                    return
+            for c,store in getattr(o,'catalogs',{}).items():
+                if stamps[c]!=store.stamp:
+                    stamps[c]=store.stamp
+                    attempted.difference_update([k for k in attempted if k[0]==c])
+                    parsed_limits.clear()
+            pos=listing.verticalScrollBar().value()
             fill()
+            listing.verticalScrollBar().setValue(pos)
     refresh_timer.timeout.connect(refresh_if_changed)
     refresh_timer.start()
     if hasattr(o,'fetch_duration_limit'):refresh_timer.timeout.connect(poll_limits)

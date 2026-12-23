@@ -19,7 +19,7 @@ class KinoviUI:
     def kinovi_settings(self):
         k,ok=QInputDialog.getText(self,'Kinovi API key','Stored separately in Windows Credential Manager:',QLineEdit.Password,self.kkey)
         if ok and k.strip():
-            keyring.set_password(SERVICE,'api',k.strip());self.kkey=k.strip();self.kinovi_models=[];self.kinovi_contracts={};self.models=[];self.current=None;self.schema={};self.invalidate();self.kinovi_refresh()
+            keyring.set_password(SERVICE,'api',k.strip());self.kkey=k.strip();self.reset_catalog('kinovi');self.current=None;self.schema={};self.invalidate();self.kinovi_filter();self.refresh()
 
     def load_kinovi_picker(self):
         """Read the catalog without switching the workspace or loading a contract."""
@@ -84,9 +84,12 @@ class KinoviUI:
         self.remember_creative_settings()
         m=self.model.currentData();self.current=m;self.schema={};self.fields={};self.kinovi_auto_inputs={};self.form.clear();self.invalidate()
         if not m:return
+        store=self.catalogs['kinovi'];stamp=store.stamp
         mid=m['id'];key=self.kkey;self.kinovi_selected=mid;self.cfg['kinovi_model']=mid;self.kinovi_save();self.star.setText('★' if mid in self.cfg.get('favorites',[]) else '☆');self.info.setText('Loading model contract…')
         def done(d):
             if self.provider!='kinovi' or self.kkey!=key or not self.current or self.current['id']!=mid:return
+            if store.stamp!=stamp:return
+            if mid not in self.kinovi_contracts:store.save_detail(mid,d,stamp)
             self.kinovi_contracts[mid]=d;schema=d.get('jsonSchema');self.schema=schema if isinstance(schema,dict) else {};self.form.clear();self.fields={}
             if self.schema.get('type')!='object':self.info.setText('Model listed but no usable JSON Schema; paid submission disabled. See Model info.');self.invalidate();return
             required=set(self.schema.get('required',[]))
@@ -492,9 +495,9 @@ class DreaminaUI:
             QApplication.clipboard().setText(cmd)
             QMessageBox.information(self,'Dreamina setup','Run this in PowerShell, then return to Studio → Dreamina setup → Sign in.\n\n'+cmd)
         elif box.clickedButton()==login:self.dm_refresh(login=True)
-        elif box.clickedButton()==refresh:self.dm_refresh()
+        elif box.clickedButton()==refresh:self.dm_refresh(force=True)
 
-    def dm_refresh(self,login=False,picker=False):
+    def dm_refresh(self,login=False,picker=False,force=False):
         if any(k in ('dreamina_refresh','dreamina_picker') for _,k in self.jobs.values()):return
         self.dm_account_state('Signing in…' if login else 'Checking…')
         if self.provider=='dreamina':
@@ -511,12 +514,23 @@ class DreaminaUI:
                 if not cli('auth','status').get('loggedIn'):
                     return 'Sign in',[],None,['Sign in to Dreamina in the header.']
                 state='Connected'
+                if not (login or force) and self.dm_store.fresh():
+                    return state,self.dm_store.rows,dm_account(),[]
                 return state,*dm_load(status)
             except FileNotFoundError as exc:return 'Setup',[],None,[str(exc)]
             except Exception as exc:return state,[],None,[str(exc)]
         def done(result):
             state,rows,balance,errors=result
             self.dm_account_state(state)
+            store=self.dm_store
+            if rows and not errors and rows is not store.rows:
+                store.rows,store.stamp=rows,time.time()
+                store.save(rows,True,store.stamp)
+            elif not rows and state=='Connected' and not login:
+                rows=self.dm_models
+            elif login or state!='Connected':
+                store.rows,store.stamp=[],0
+                store.save([],True,0)
             self.dm_models=rows
             self.dm_balance=balance
             self.dm_error=' '.join(errors)
