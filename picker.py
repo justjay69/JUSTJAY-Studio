@@ -131,12 +131,15 @@ class ModelStore:
 
     def __init__(self, root, provider, key):
         import hashlib
+        self.provider=provider
+        self.limits={}
         self.path = root / 'model-cache.sqlite3'
         self.scope = provider + ':' + hashlib.sha256(key.encode()).hexdigest()
         self.stamp, self.rows, self.details = 0, [], {}
         if not key:return
         try:
             with self.connection() as db:
+                self.limits=dict(db.execute('SELECT mid,seconds FROM durations WHERE scope=? AND (seconds IS NOT NULL OR checked>?)',(self.scope,time.time()-self.week)))
                 record = db.execute('SELECT stamp,rows FROM catalogs WHERE scope=?',(self.scope,)).fetchone()
                 if record:
                     stamp,raw = record
@@ -145,6 +148,12 @@ class ModelStore:
                         'SELECT mid,data FROM details WHERE scope=?',(self.scope,))}
                     if isinstance(rows,list) and all(isinstance(m,dict) and m.get('id') for m in rows):
                         self.stamp,self.rows,self.details = stamp,rows,details
+                        # Upgrade existing account-scoped catalogs before a refresh can evict their schemas.
+                        if provider in ('mart','kinovi'):
+                            found=self.read_limits(rows,details)
+                            changes={k:v for k,v in found.items() if k not in self.limits or self.limits[k]!=v}
+                            self.write_limits(db,changes)
+                            self.limits.update(changes)
         except (sqlite3.Error,ValueError,TypeError):
             pass
 
@@ -153,7 +162,25 @@ class ModelStore:
         with closing(sqlite3.connect(self.path,timeout=.25)) as db, db:
             db.execute('CREATE TABLE IF NOT EXISTS catalogs(scope TEXT PRIMARY KEY,stamp REAL,rows TEXT)')
             db.execute('CREATE TABLE IF NOT EXISTS details(scope TEXT,mid TEXT,data TEXT,PRIMARY KEY(scope,mid))')
+            db.execute('CREATE TABLE IF NOT EXISTS durations(scope TEXT,mid TEXT,seconds NUMERIC,checked REAL,PRIMARY KEY(scope,mid))')
             yield db
+
+    def read_limits(self,rows,details):
+        from duration_settings import max_duration
+        found={}
+        for row in rows:
+            mid=row['id']
+            try:value=max_duration(self.provider,row,details.get(mid))
+            except (ValueError,TypeError,KeyError,AttributeError,OverflowError):continue
+            if value is not None:found[mid]=value
+        return found
+
+    def write_limits(self,db,values):
+        db.executemany('''INSERT INTO durations VALUES(?,?,?,?)
+            ON CONFLICT(scope,mid) DO UPDATE SET seconds=excluded.seconds,checked=excluded.checked
+            WHERE excluded.seconds IS NOT NULL OR durations.seconds IS NULL''',
+            [(self.scope,mid,value,time.time()) for mid,value in values.items()])
+
 
     def fresh(self):
         return bool(self.rows and 0 <= time.time()-self.stamp < self.week)
@@ -162,6 +189,8 @@ class ModelStore:
         try:
             with self.connection() as db:
                 if full:
+                    if self.provider in ('mart','kinovi'):
+                        self.write_limits(db,self.read_limits(rows,{}))
                     db.execute('DELETE FROM details WHERE scope=?',(self.scope,))
                     db.execute('INSERT OR REPLACE INTO catalogs VALUES(?,?,?)',(self.scope,stamp,json.dumps(rows)))
                 else:
@@ -170,11 +199,15 @@ class ModelStore:
             return False
         return True
 
-    def save_detail(self,mid,detail,stamp):
+    def save_detail(self,mid,detail,stamp,model=None):
         if not isinstance(detail,dict):return
         try:
             with self.connection() as db:
-                db.execute('INSERT OR REPLACE INTO details SELECT scope,?,? FROM catalogs WHERE scope=? AND stamp=?',
+                saved=db.execute('INSERT OR REPLACE INTO details SELECT scope,?,? FROM catalogs WHERE scope=? AND stamp=?',
                            (mid,json.dumps(detail),self.scope,stamp))
+                if saved.rowcount:
+                    value=self.read_limits([model or {'id':mid}],{mid:detail}).get(mid)
+                    self.write_limits(db,{mid:value})
+                    if value is not None or mid not in self.limits:self.limits[mid]=value
         except (sqlite3.Error,ValueError,TypeError):
             pass

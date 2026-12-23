@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.10.6 Alpha · AI Creative Workspace for Windows**
+**v0.10.7 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -235,7 +235,7 @@ Close Studio and back up your installation. Extract the updated application file
 1. Select MartLLM, Vivix AI or Kinovi AI from the provider selector.
 2. Click **Studio → API key** to configure that provider. Open **Choose a model** to check rates. Use **Refresh models** at the bottom of that window to reload the selected catalog early.
 
-   Studio caches catalogs and model settings locally for seven days. The next use after expiry triggers a background refresh. Opening and sorting the list use saved durations. A dash means no known limit. Click **Load missing durations** to look up missing limits for the filtered videos. Kinovi public rates and MartLLM list prices update in the background when you open the picker. MartLLM supplies prices with the catalog, so only pricing changes are applied between full refreshes. Dreamina uses live quotes and Vivix uses configured rates. Always validate the price before generating.
+   Studio caches catalogs and model settings locally for seven days. The next use after expiry triggers a background refresh. Opening and sorting the list use saved durations. Kinovi and MartLLM keep known maximum durations across catalog refreshes and updates. Connecting a provider or loading a full catalog checks missing durations in the background. You can close the picker and keep using Studio. A dash means no limit is known. Use **Load missing durations** to retry outstanding lookups for filtered videos. Kinovi public rates and MartLLM list prices update in the background when you open the picker. MartLLM supplies prices with the catalog, so only pricing changes are applied between full refreshes. Dreamina uses live quotes and Vivix uses configured rates. Always validate the price before generating.
 3. Choose a model, enter a prompt and attach any supported references.
 4. Configure the available model settings, such as duration, resolution, aspect ratio or audio.
 5. Review pricing and validate live costs where supported. Confirm the paid generation.

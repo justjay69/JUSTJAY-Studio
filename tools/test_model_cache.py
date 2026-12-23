@@ -45,6 +45,9 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,MARTLLM_API_KEY
     wait()
     assert len(w.models)==1 and 'one' in w.model_cache,calls
     stamp=w.catalogs['mart'].stamp
+    # Simulate the v0.10.6 database, which only had catalogs and details.
+    with w.catalogs['mart'].connection() as db:
+        db.execute('DROP TABLE durations')
     w.close()
     calls.clear()
     ids=['one','two']
@@ -52,6 +55,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,MARTLLM_API_KEY
     w=studio.Window()
     wait()
     assert calls==['/v1/balance'],calls
+    assert w.catalogs['mart'].limits['one']==15
     assert w.current['pricing']['usd']==1
     w.prompt.setPlainText('Keep this draft')
     with patch.object(QDialog,'exec',exercise):
@@ -78,9 +82,29 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,MARTLLM_API_KEY
         w.sync_catalog('kinovi',force=True)
         wait()
         assert w.catalog_status['kinovi'] and w.kinovi_models[0]['_public_rate'][0]==.2
+    # A provider connection backfills both catalogs without opening the picker.
+    with patch.object(kinovi.Kinovi,'connect',return_value=kinovi.Kinovi('test')),patch.object(kinovi.Kinovi,'call',return_value={'maxDuration':45}) as params:
+        w.schedule_duration_scan('kinovi')
+        for _ in range(500):
+            QTest.qWait(10)
+            if 'video' in w.catalogs['kinovi'].limits and 'two' in w.catalogs['mart'].limits:break
+        assert w.catalogs['kinovi'].limits.get('video')==45
+        assert params.call_count==1
+        assert w.catalogs['mart'].limits.get('two')==15
+    for provider,key,mid,limit in [('mart','private-test-key','two',15),('kinovi','kinovi-test','video',45)]:
+        disk=picker.ModelStore(Path(tmp),provider,key)
+        assert disk.limits[mid]==limit
+        assert disk.save(disk.rows,True,time.time())
+        reloaded=picker.ModelStore(Path(tmp),provider,key)
+        assert not reloaded.details and reloaded.limits[mid]==limit
+        assert not picker.ModelStore(Path(tmp),provider,'other').limits
     ids=['one']+[f'model-{i}' for i in range(425)]
     w.sync_catalog('mart',force=True)
     wait()
+    # Warm cache with actual limits plus one provider-confirmed unknown.
+    with store.connection() as db:
+        store.write_limits(db,{mid:12 for mid in ids[1:-1]})
+        store.write_limits(db,{ids[-1]:None})
     w.close()
     w=studio.Window()
     wait()

@@ -439,12 +439,13 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.dm_models=[];self.dm_offer=None;self.dm_balance=None;self.dm_error="";self.dm_restore=None;self.dm_supported=False
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
         self.dm_store=picker.ModelStore(ROOT,'dreamina','cli')
+        self.duration_scans={}
         self.catalogs={}
         self.catalog_status={}
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.6 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.7 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -891,7 +892,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             detail=Kinovi(key).connect().call('get_model_params',modelId=mid)
         value=max_duration(provider,model,detail)
         if store is None:return value
-        store.save_detail(mid,detail,stamp)
+        store.save_detail(mid,detail,stamp,model)
         return value,detail,stamp
 
     def refresh_balance(self):
@@ -1006,6 +1007,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
     def reset_catalog(self,code):
         mart=code=='mart'
         store=picker.ModelStore(ROOT,code,self.key if mart else self.kkey)
+        self.stop_duration_scan(code)
         self.catalogs[code]=store
         setattr(self,code+'_models',store.rows)
         if mart:self.model_cache=store.details
@@ -1023,13 +1025,62 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.sync_catalog(self.provider)
         self.refresh_balance()
 
+    def stop_duration_scan(self,code):
+        stop=self.duration_scans.pop(code,None)
+        if stop:stop.set()
+
+    def schedule_duration_scan(self,code):
+        # Let the active model load first. Picker opens never start a scan.
+        from threading import Event,Thread
+        from kinovi import Kinovi
+        store=self.catalogs[code]
+        stamp=store.stamp
+        key=self.key if code=='mart' else self.kkey
+        if not key or not store.rows or code in self.duration_scans:return
+        stop=Event()
+        self.duration_scans[code]=stop
+        def begin():
+            if stop.is_set() or stamp!=store.stamp:return
+            rows=[m for m in store.rows if model_type(m)=='Video' and m['id'] not in store.limits]
+            if not rows:return
+            store.remaining=len(rows)
+            def scan():
+                # One read-only request at a time. Reuse the Kinovi handshake.
+                client=None
+                failures=0
+                try:
+                    for row in rows:
+                        if stop.is_set():break
+                        mid=row['id']
+                        try:
+                            if mid in store.limits:continue
+                            if client is None:client=API(key) if code=='mart' else Kinovi(key).connect()
+                            detail=(client.call('GET','/v1/models/'+quote(mid,safe='/')) if code=='mart'
+                                    else client.call('get_model_params',modelId=mid))
+                            if stop.is_set():break
+                            store.save_detail(mid,detail,stamp,row)
+                            failures=0
+                        except Exception:
+                            failures+=1
+                            if failures>=3 or stop.wait(failures):break
+                        finally:
+                            if not stop.is_set():store.remaining-=1
+                        if stop.wait(.15):break
+                finally:
+                    if not stop.is_set():store.remaining=0
+            Thread(target=scan,daemon=True,name=code+'-durations').start()
+        QTimer.singleShot(900,self,begin)
+
     def sync_catalog(self,code,force=False,prices=False):
         from kinovi import Kinovi,attach_public_rates,public_rates
         store=self.catalogs[code]
         full=force or not store.fresh()
-        if not full and not prices:return
+        if not full and not prices:return self.schedule_duration_scan(code)
         key=self.key if code=='mart' else self.kkey
         if not key or getattr(store,'busy',False):return
+        if full:
+            self.stop_duration_scan(code)
+            store.remaining=0
         store.busy=True
         self.catalog_status[code]='Refreshing models…' if full else 'Updating rates…'
         stamp=time.time() if full else store.stamp
@@ -1067,10 +1118,12 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if warning:self.note(code+' • '+warning)
             if not rows:return
             if full:
+                store.limits.update(store.read_limits(rows,{}))
                 store.details.clear()
                 self.clear_limits(code)
             store.rows,store.stamp=rows,stamp
             setattr(self,code+'_models',rows)
+            if full:self.schedule_duration_scan(code)
             if self.provider!=code:return
             self.models=rows
             if full:
@@ -2722,6 +2775,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
     def closeEvent(self,e):
         if hasattr(self,"story_page") and not self.story_page.confirm():e.ignore();return
         if self.jobs:e.ignore();self.note('Wait for active request to finish before closing.');return
+        for code in list(self.duration_scans):self.stop_duration_scan(code)
         self.reference_preview_timer.stop();self.reference_preview_pool.shutdown(wait=False,cancel_futures=True)
         e.accept()
 if __name__=='__main__':

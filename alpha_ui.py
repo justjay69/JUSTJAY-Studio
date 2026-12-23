@@ -381,12 +381,17 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         value=parsed_limits[token]
         if value is not None:return value
         key=p,mid
+        store=getattr(o,'catalogs',{}).get(p)
+        if store and mid in store.limits:return store.limits[mid]
         if key in o.duration_limits:return o.duration_limits[key]
         if p in ('mart','kinovi') and not detail and hasattr(o,'fetch_duration_limit') and has_key(p):
             missing_limits[key]=None
         return None
     def start_limits():
         if pending or requested:return
+        for code in refresh_scope():
+            if hasattr(o,'stop_duration_scan'):o.stop_duration_scan(code)
+            if code in getattr(o,'catalogs',{}):o.catalogs[code].remaining=0
         requested.extend(missing_limits)
         poll_limits()
     load_limits.clicked.connect(start_limits)
@@ -504,13 +509,15 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         column=sort.currentIndex()//2
         missing=missing_catalogs()
         busy=bool(requested or pending)
-        load_limits.setVisible(bool(missing_limits or busy))
+        scanning=sum(getattr(o.catalogs[c],'remaining',0) for c in refresh_scope() if c in getattr(o,'catalogs',{}))
+        load_limits.setVisible(bool(missing_limits or busy) and not scanning)
         load_limits.setEnabled(not busy and not any(getattr(v,'busy',False) for v in getattr(o,'catalogs',{}).values()))
         load_limits.setText(f'Loading durations ({len(requested)+len(pending)} left)' if busy else 'Load missing durations')
         refresh_models.setEnabled(not busy and bool(refresh_scope()) and not any(loading(c) for c in refresh_scope()))
         for code,button in retries.items():
             button.setVisible(code in missing and has_key(code) and not loading(code))
         messages=[str(listing.topLevelItemCount())+' models']
+        if scanning:messages.append(f'Checking durations · {scanning} left')
         if column==3:messages.append('Rates grouped by currency and unit. Live quotes last.')
         messages.extend(catalog_status(code) for code in missing)
         for c in refresh_scope():
@@ -630,7 +637,31 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             pos=listing.verticalScrollBar().value()
             fill()
             listing.verticalScrollBar().setValue(pos)
+    # Reflect completed background reads without triggering network work or moving rows on each tick.
+    last_scan=[None]
+    changed_limits=[False]
+    def show_limits():
+        stores=getattr(o,'catalogs',{})
+        counts=tuple((getattr(v,'remaining',0),len(v.limits)) for v in stores.values())
+        if counts==last_scan[0]:return
+        last_scan[0]=counts
+        for key,item in list(missing_limits.items()):
+            store=stores.get(key[0])
+            if not store or key[1] not in store.limits or key in pending:continue
+            changed_limits[0]=True
+            value=store.limits[key[1]]
+            missing_limits.pop(key,None)
+            item.limit=value
+            item.setText(5,f'{value} s' if value else '—')
+            item.setToolTip(5,'Maximum video duration' if value else 'Duration unavailable')
+        if changed_limits[0] and not any(getattr(stores.get(c),'remaining',0) for c in refresh_scope()) and sort.currentIndex()//2==5:
+            changed_limits[0]=False
+            pos=listing.verticalScrollBar().value()
+            listing.sortItems(5,header.sortIndicatorOrder())
+            listing.verticalScrollBar().setValue(pos)
+        update_footer()
     refresh_timer.timeout.connect(refresh_if_changed)
+    refresh_timer.timeout.connect(show_limits)
     refresh_timer.start()
     if hasattr(o,'fetch_duration_limit'):refresh_timer.timeout.connect(poll_limits)
     kind.currentIndexChanged.connect(fill)
