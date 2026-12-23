@@ -1,5 +1,5 @@
 """Vivix W1.2 direct API adapter; no quote or automatic submission retry."""
-import requests, mimetypes
+import requests, mimetypes, math
 from pathlib import Path
 from urllib.parse import urlparse, quote
 from PIL import Image
@@ -14,6 +14,15 @@ class Vivix:
         d=r.json()
         if d.get('code')!=0: raise RuntimeError(f"Vivix {d.get('code')}: {d.get('message')}")
         return d['data']
+    def video_balance(self):
+        data=self.call('GET','/v1/balance',params={'scope':'W'})
+        for ledger in data['balances']:
+            if ledger.get('scope')=='W':
+                amount=ledger.get('available')
+                if type(amount) in (int,float) and math.isfinite(amount):
+                    return amount
+        raise ValueError('Vivix video balance unavailable')
+
     def upload(self,p,kind='Image'):
         p=Path(p); mime=validate_file(p,kind)
         endpoint={'Image':'images','Video':'videos','Audio':'audios'}[kind]

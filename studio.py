@@ -449,7 +449,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache=load_schema_cache(); self.last_request=None; self.expected_audio=False; self.inspected_source=None
         self.dm_models=[];self.dm_offer=None;self.dm_balance=None;self.dm_error="";self.dm_restore=None;self.dm_supported=False
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.0 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.1 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.browse_button=QPushButton('Browse models')
@@ -459,7 +459,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         top.addStretch();self.balance=QLabel('Not connected');top.addWidget(self.balance)
         for label,fn in [('Refresh balance',self.refresh_balance),('API key',self.settings),('Refresh models',self.refresh),('Compare prices',self.compare_prices),('Output folder',self.folder)]:
             b=QPushButton(label);b.clicked.connect(fn);top.addWidget(b)
-            if label in ("Refresh balance","Refresh models","Compare prices"):self.provider_widgets.append(b)
+            if label in ("Refresh models","Compare prices"):self.provider_widgets.append(b)
         tools=QHBoxLayout();outer.addLayout(tools)
         for label,fn in [('Media library',self.add_from_library),('History',self.history_dialog),('Save Project',self.save_project),('Load Project',self.load_project),('Open creation',self.open_creation),('Model info',self.model_info),('Open logs',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOGS))))]:
             b=QPushButton(label);b.clicked.connect(fn);tools.addWidget(b)
@@ -715,7 +715,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.info.setToolTip('');self.provider=new;self.cfg['provider']=new;save(self.cfg);self.current=None;self.quoted=None;self.fields={};self.form.clear();self.model.blockSignals(True);self.model.clear()
         for w in self.provider_widgets:w.setVisible(new!='vivix')
         for w in (self.mode,self.audio_filter):w.setVisible(new=='mart')
-        self.budget_panel.setVisible(new=='mart');self.qbtn.setVisible(new!='vivix');self.balance.setVisible(new!='vivix');self.balance.setText('Not connected');self.qbtn.setText('Validate live price');self.qbtn.setEnabled(True);self.model.blockSignals(False)
+        self.budget_panel.setVisible(new=='mart');self.qbtn.setVisible(new!='vivix');self.balance.setText('Not connected');self.qbtn.setText('Validate live price');self.qbtn.setEnabled(True);self.model.blockSignals(False)
         if hasattr(self,'optimize_images'):self.optimize_images.setVisible(new!='dreamina')
         self.dm_restore=None
         if new=='dreamina':
@@ -723,6 +723,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if self.dm_models:self.balance.setText(f'Dreamina • {self.dm_balance} credits')
             else:self.dm_refresh()
         elif new=='vivix':
+            self.refresh_balance()
             self.models=[{'id':k,'display_name':v,'type':'video'} for k,v in VIVIX_MODELS.items()];self.model.blockSignals(True)
             for m in self.models:self.model.addItem(m['display_name'],m)
             self.model.setCurrentIndex(max(0,list(VIVIX_MODELS).index(self.cfg['vivix_model']) if self.cfg.get('vivix_model') in VIVIX_MODELS else 0));self.model.blockSignals(False);self.detail()
@@ -884,7 +885,23 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
     def refresh_balance(self):
         if self.provider=='dreamina':return self.dm_refresh_balance()
         if self.provider=="kinovi":return self.kinovi_refresh_balance()
-        if self.provider=="vivix":return
+        if self.provider=="vivix":
+            request=object()
+            self._vivix_balance_request=request
+            key=self.vkey
+            if not key:
+                self.balance.setText('Vivix • Add API key')
+                return
+            self.balance.setText('Vivix • Checking credits…')
+            def lookup(status):
+                try:
+                    return f'Vivix • {Vivix(key).video_balance():,} video credits'
+                except Exception:
+                    return 'Vivix • Balance unavailable'
+            def display(label):
+                if self.provider=='vivix' and key==self.vkey and request is self._vivix_balance_request:
+                    self.balance.setText(label)
+            return self.task(lookup,display,'vivix_balance')
         if not self.key:return self.settings()
         a=API(self.key);self.task(lambda s:a.call('GET','/v1/balance',headers={'Cache-Control':'no-cache'}),lambda b:self.set_balance(b) if a.key==self.key and self.provider=="mart" else None)
     def use_quote(self):
@@ -947,7 +964,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         if self.provider=="kinovi":return self.kinovi_settings()
         if self.provider=="vivix":
             k,ok=QInputDialog.getText(self,"Vivix API key","Stored in Windows Credential Manager:",QLineEdit.Password,self.vkey)
-            if ok and k.strip():self.vkey=k.strip();keyring.set_password(VIVIX_SERVICE,"api",self.vkey);self.invalidate()
+            if ok and k.strip():self.vkey=k.strip();keyring.set_password(VIVIX_SERVICE,"api",self.vkey);self.invalidate();self.refresh_balance()
             return
         k,ok=QInputDialog.getText(self,'MartLLM API key','Key stays in Windows credential storage:',QLineEdit.Password,self.key)
         if ok and k.strip():self.key=k.strip();keyring.set_password(SERVICE,'api',self.key);self.cache.clear();self.model_cache.clear();self.available=None;self.invalidate();self.refresh()

@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.10.0 Alpha · AI Creative Workspace for Windows**
+**v0.10.1 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -9,13 +9,13 @@ JUSTJAY Studio is a standalone Python desktop application for creating AI-genera
 | Provider | Models | Pricing and generation |
 | --- | --- | --- |
 | MartLLM | Dynamic image and video catalog | Live price validation and spending protection |
-| Vivix AI | W1.2, Auto, Fast and Ultra Fast | Local credit and USD estimates; direct generation |
+| Vivix AI | W1.2, Auto, Fast and Ultra Fast | Live W-series video credit balance and estimated generation costs |
 | Kinovi AI | Live, paginated model catalog, including MAGI2 and MiniMax when available | Live credit estimates, submission credit ceiling, task polling and downloads |
 | Dreamina Direct | Image and video models from the official Dreamina Canvas CLI | Live credit quotes and a per-generation spending limit |
 
 Model availability, supported media, settings and pricing depend on the selected provider and model. MartLLM, Vivix and Kinovi use separate API keys.
 
-## Dreamina Direct in v0.10.0 Alpha
+## Dreamina Direct in v0.10.1 Alpha
 
 Start Studio with **Start.bat** and select **Dreamina Direct** in the provider list. Studio reuses the Dreamina Canvas CLI session for your Windows user. If you already connected during private testing, try **Refresh models** first.
 
