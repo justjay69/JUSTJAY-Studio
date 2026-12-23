@@ -78,5 +78,28 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,MARTLLM_API_KEY
         w.sync_catalog('kinovi',force=True)
         wait()
         assert w.catalog_status['kinovi'] and w.kinovi_models[0]['_public_rate'][0]==.2
+    ids=['one']+[f'model-{i}' for i in range(425)]
+    w.sync_catalog('mart',force=True)
+    wait()
+    w.close()
+    w=studio.Window()
+    wait()
+    def large_picker(dialog):
+        dialog.show()
+        tree=dialog.findChild(QTreeWidget)
+        rows=[tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+        assert len(rows)==426 and rows[0].text(5)=='15 s'
+        assert rows[-1].text(5)=='—'
+        wait()
+        QTest.qWait(950)
+        assert calls==['/v1/models?type=image,video'],calls
+        assert all(tree.topLevelItem(i) is item for i,item in enumerate(rows))
+        assert all(item.text(3)==f'${price}/second' for item in rows)
+        dialog.reject()
+    for price in (3,4):
+        calls.clear()
+        w.cfg['model_picker_views']={'mart':{'sort':'Longest max duration'}}
+        with patch.object(QDialog,'exec',large_picker):
+            alpha_ui.browse(w,studio.VIVIX_MODELS,studio.model_type,studio.rate,studio.model_mode,studio.audio_match)
     w.close()
 print('PASS')

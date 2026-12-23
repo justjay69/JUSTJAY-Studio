@@ -39,7 +39,8 @@ class Sorting(unittest.TestCase):
         o.kinovi_models=[dict(id='Delta',creditsPerSecond=12),dict(id='Echo',pricing=dict(credits=3,unit='second')),
                          dict(id='Foxtrot'),dict(id='Golf',credits=1,unit='image')]
         o.key='test'
-        o.fetch_duration_limit=lambda p,m,key:9
+        requests=[]
+        o.fetch_duration_limit=lambda p,m,key:requests.append(m['id']) or 9
         o.model_cache['Bravo']['parameters']={'properties':{'duration_seconds':{'enum':[5,15,45]}}}
         o.provider='mart'
         o.models=o.mart_models
@@ -58,6 +59,9 @@ class Sorting(unittest.TestCase):
                 return rows()
             self.assertEqual(h.visualIndex(5),2)
             self.assertEqual(click(5),['Bravo','Alpha','Charlie'])
+            QTest.qWait(850)
+            self.assertEqual(requests,[])
+            d.findChild(QPushButton,'loadMissingDurations').click()
             for _ in range(40):
                 QTest.qWait(50)
                 if tree.topLevelItem(0).text(5)=='9 s':break

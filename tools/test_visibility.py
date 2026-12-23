@@ -34,8 +34,8 @@ class Visibility(unittest.TestCase):
             button=d.findChild(QPushButton,'visibilityToggle')
             self.assertEqual(tree.topLevelItemCount(),482)
             survivor=tree.topLevelItem(250)
-            self.assertEqual(tree.currentItem().text(5),'…')
-            # Complete a duration lookup after hiding its row.
+            self.assertEqual(tree.currentItem().text(5),'—')
+            d.findChild(QPushButton,'loadMissingDurations').click()
             from PySide6.QtTest import QTest
             QTest.qWait(400)
             for _ in range(10):

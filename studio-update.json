@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "version": "0.10.5",
-  "notes": "Cache models and settings for seven days. Check MartLLM and Kinovi prices when the picker opens. Use Refresh models in the picker to reload early.",
+  "version": "0.10.6",
+  "notes": "Open the picker with cached durations and background price checks. Use Load missing durations for optional lookups without continuous reordering.",
   "files": {
-    "alpha_ui.py": "b86c85f8e140dd855d7d264e0068e131300b976f55459c3f1cfb50e6f5bcd548",
+    "alpha_ui.py": "7c717fc281bd36b050f65d9609b4389bd43564a699af79320d3875f3142bb0d1",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "c3be6c478965bbab38c9603f6037d5c6fec97da8ccfdcffebe3e60515884dbd0",
@@ -16,13 +16,13 @@
     "picker.py": "84c770b0588542440ab2c77dfcc5780d0e7f7b70b3410497806aee71f188ea1e",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "2ebc76ced71470e9c9d26bb9a07427cc3f17113042109f7e7208b0970eb02f4e",
+    "studio.py": "e7067731db455bd2e296a6f04daffccdfbca00e87511cfc8239b9cf9ee0df71d",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "4d50caefda371a7700d65c1211f711828aa8537f1bc84f5fb5b90934fc0e91ec",
+    "studio_updates.py": "f0e71d69f04f2b4340e7ade6da055f044197a92c67bfb2ca56e3c4de6f00d38f",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "c391ddf3b41210fc53313e63e732f6a5e5c7b99e2741af0d3b622e36c714c747",
+    "workbench.py": "cd7d92d06932a67803cc9d461b9a20ec1f5828d128df576e8ede90f4ee541661",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   }
 }
