@@ -214,7 +214,9 @@ See the [Kinovi setup and test guide](KINOVI-TEST.md) for detailed instructions 
 1. Download the [repository ZIP](https://github.com/justjay69/JUSTJAY-Studio/archive/refs/heads/main.zip).
 2. Extract the files into a writable Windows folder, such as `C:\JUSTJAY-Studio`. Do not run the application inside the ZIP.
 3. Run `Install.bat`. Setup detects standard 64-bit Python 3.11 through 3.14 and offers Python 3.12 if none is found. If a previous setup left a broken `.venv`, close Studio and rename that folder to an unused backup name before retrying.
-4. Run `Start.bat`, select a provider and enter your own API key locally.
+4. Setup creates purple **JUSTJAY Studio** shortcuts on your Desktop and Start menu and launches Studio. Choose a provider and connect your account. Use either shortcut or `Start.bat` next time.
+
+Keep the extracted folder in place. Running `Install.bat` again restores missing shortcuts and leaves existing shortcuts alone. If Windows blocks shortcut creation, launch with `Start.bat`.
 
 ### Existing installation
 

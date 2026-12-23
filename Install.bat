@@ -36,6 +36,9 @@ if not "%errorlevel%"=="0" goto fail
 call :checkdeps
 if not "%errorlevel%"=="0" goto fail
 :launch
+echo Creating Desktop and Start menu shortcuts...
+"%ENV_PY%" "tools\install_shortcuts.py"
+if errorlevel 1 echo Shortcut setup incomplete. You can still use Start.bat.
 echo Offline documentation is included in Docs. Open User guide in Studio.
 echo Setup complete. Launching JUSTJAY Studio...
 call Start.bat
