@@ -1,8 +1,8 @@
 """Studio model picker, theme and library inspector."""
-from picker import prices,price_info
-from PySide6.QtWidgets import QCheckBox,QScrollArea,QWidget
-from PySide6.QtCore import Qt, QSignalBlocker
-from PySide6.QtGui import QPixmap, QImageReader, QColor
+from picker import prices,price_info,model_page
+from PySide6.QtWidgets import QMenu,QCheckBox,QScrollArea,QWidget
+from PySide6.QtCore import Qt, QSignalBlocker, QUrl
+from PySide6.QtGui import QDesktopServices, QPixmap, QImageReader, QColor
 from PySide6.QtWidgets import (QApplication,QDialog,QLabel,QHBoxLayout,QVBoxLayout,
     QLineEdit,QComboBox,QPushButton,QTreeWidget,QTreeWidgetItem,QHeaderView,
     QAbstractItemView,QFrame,QMessageBox,QStyle)
@@ -145,6 +145,26 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     body=QHBoxLayout()
     layout.addLayout(body,1)
     listing=QTreeWidget()
+    def model_menu(pos):
+        item=listing.itemAt(pos)
+        if item is None:return
+        # A price update can replace rows while the native menu is open.
+        code,model=item.data(0,Qt.UserRole)
+        title,url=model_page(code,model)
+        mid=model.get('canonical') if code=='dreamina' else model['id']
+        menu=QMenu(d)
+        launch=menu.addAction(title)
+        link=menu.addAction('Copy page link')
+        copy_id=menu.addAction('Copy model ID')
+        choice=menu.exec(listing.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+        if choice is launch:
+            if not QDesktopServices.openUrl(QUrl(url)):
+                QMessageBox.warning(d,'Browser unavailable','Could not open the page. Right-click and choose Copy page link.')
+        elif choice is link:QApplication.clipboard().setText(url)
+        elif choice is copy_id:QApplication.clipboard().setText(mid or model['id'])
+    listing.setContextMenuPolicy(Qt.CustomContextMenu)
+    listing.customContextMenuRequested.connect(model_menu)
     listing.setRootIsDecorated(False)
     listing.setUniformRowHeights(True)
     star_font=listing.font()
@@ -496,7 +516,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
                             'Use Load missing durations to check' if (p,mid) in missing_limits else
                             'No published duration found' if media=='Video' else 'Not applicable')
             item.setData(0,Qt.UserRole,(p,m))
-            item.setToolTip(0,mid)
+            item.setToolTip(0,mid+'\nRight-click for the provider page or to copy the model ID.')
             paint_star(item,fav)
             rows_to_add.append(item)
             if key==(p,mid):selected=item

@@ -1,12 +1,16 @@
 # JUSTJAY Studio
 
-**v0.10.7 Alpha · AI Creative Workspace for Windows**
+**v0.10.8 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
+## Model pages
+
+In **Choose a model**, right-click a row and choose **Open model page** or **Open model docs** to learn about that variant in your browser. Some entries offer a shared guide or provider catalog instead. Use **Copy page link** to share the address or **Copy model ID** to look up the exact variant. These actions leave your Create draft and active model unchanged.
+
 ## Model duration
 
-In **Choose a model**, click **Max duration** to sort video models by seconds. Click again for longest first. Studio checks missing limits in the background for visible rows or all filtered rows when sorting by duration. An ellipsis means pending and a dash means unavailable or inapplicable. Limits reflect the longest advertised option. Individual reference modes and settings can be more restrictive.
+In **Choose a model**, click **Max duration** to sort video models by seconds. Click again for longest first. Kinovi and MartLLM check missing limits in the background when you connect or reload the catalog. An ellipsis means pending and a dash means unavailable or inapplicable. Limits reflect the longest advertised option. Individual reference modes and settings can be more restrictive.
 
 ## Supported providers
 

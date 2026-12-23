@@ -211,3 +211,31 @@ class ModelStore:
                     if value is not None or mid not in self.limits:self.limits[mid]=value
         except (sqlite3.Error,ValueError,TypeError):
             pass
+
+
+def model_page(provider, model):
+    """Build public links locally. Never open a URL supplied by a catalog."""
+    import re
+    mid=model['id']
+    valid=all(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9._-]*',part) for part in mid.split('/'))
+    if provider=='mart':
+        if valid and '/' in mid:
+            return 'Open model page','https://martllm.com/models/'+mid
+        return 'Open MartLLM catalog','https://martllm.com/models'
+    if provider=='kinovi':
+        if not valid:return 'Open Kinovi catalog','https://kinovi.ai/models'
+        if '/' in mid or mid.startswith('kling-'):
+            slug=re.sub(r'[./]+','-',mid.lower())
+            return 'Open model page','https://kinovi.ai/models/'+slug
+        return 'Open model docs','https://kinovi.ai/docs/models/'+mid
+    if provider=='vivix':
+        return 'Open Vivix video guide','https://developers.vivix.ai/video-gen'
+    if provider=='dreamina':
+        name=(model.get('canonical','')+' '+model.get('display_name','')).lower()
+        for family,version,path in [('seedance','2.5','seedance/seedance-2-5'),
+                                    ('seedance','2.0','tools/seedance-2-0'),
+                                    ('seedream','5.5','seedream/seedream-5-5')]:
+            if re.search(family+r'[ _-]*v?'+version.replace('.',r'[._-]')+r'(?!\d)',name):
+                return 'Open '+family.capitalize()+' '+version+' guide','https://dreamina.capcut.com/'+path
+        return 'Open Dreamina','https://dreamina.capcut.com/'
+    raise ValueError('Unknown provider')
