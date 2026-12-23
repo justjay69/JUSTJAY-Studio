@@ -1,5 +1,7 @@
 """Duration preference and API value conversion; no Qt or network dependencies."""
 import math
+import json
+from functools import lru_cache
 import re
 from kinovi_options import valid_value
 
@@ -72,9 +74,19 @@ def initial_duration(preference, choices, default, prop, open_range=False):
     return next((v for v in choices if seconds(v) is not None and seconds(v)>0), next(iter(choices), None))
 
 
+@lru_cache(maxsize=512)
+def _picker_choices(model_id, schema_json):
+    # Models frequently share the same duration rules. Parse each distinct
+    # rule once, independent of the full validation used for generation.
+    from kinovi_options import duration_spec
+    prop, field = json.loads(schema_json)
+    options, complete = duration_spec(prop, model_id, field)
+    return tuple(options) if complete else None
+
+
 def max_duration(provider, model, detail=None):
     """Largest advertised video output in seconds. Never infer a cap from a default."""
-    from kinovi_options import duration_spec, duration_metadata
+    from kinovi_options import DOCUMENTED_DURATIONS, duration_metadata
     if provider == 'vivix':
         return 15
     values = []
@@ -90,8 +102,16 @@ def max_duration(provider, model, detail=None):
         for name, prop in props.items():
             if not is_duration(name) or not isinstance(prop,dict):
                 continue
-            options, complete = duration_spec(prop, model['id'] if provider=='kinovi' else '', duration_metadata(data,name))
-            if complete:
+            # A plain integer range needs no enumeration of every second.
+            lo, hi, step = prop.get('minimum'), prop.get('maximum'), prop.get('step',1)
+            if (prop.keys() <= {'type','minimum','maximum','step','title','description','default'}
+                    and prop.get('type') in (None,'number','integer')
+                    and all(type(n) is int for n in (lo,hi,step)) and step>0 and hi>=lo):
+                values.append(hi-(hi-lo)%step)
+                continue
+            mid = model['id'] if provider=='kinovi' and model['id'] in DOCUMENTED_DURATIONS else ''
+            options = _picker_choices(mid,json.dumps([prop,duration_metadata(data,name)],sort_keys=True))
+            if options is not None:
                 values.extend(options)
             elif 'exclusiveMaximum' not in prop:
                 values.append(prop.get('maximum',prop.get('max')))

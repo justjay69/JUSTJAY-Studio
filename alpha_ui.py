@@ -2,7 +2,7 @@
 from picker import prices,price_info
 from PySide6.QtWidgets import QCheckBox,QScrollArea,QWidget
 from PySide6.QtCore import Qt, QSignalBlocker
-from PySide6.QtGui import QPixmap, QImageReader
+from PySide6.QtGui import QPixmap, QImageReader, QColor
 from PySide6.QtWidgets import (QApplication,QDialog,QLabel,QHBoxLayout,QVBoxLayout,
     QLineEdit,QComboBox,QPushButton,QTreeWidget,QTreeWidgetItem,QHeaderView,
     QAbstractItemView,QFrame,QMessageBox,QStyle)
@@ -146,12 +146,23 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     layout.addLayout(body,1)
     listing=QTreeWidget()
     listing.setRootIsDecorated(False)
+    listing.setUniformRowHeights(True)
+    star_font=listing.font()
+    star_font.setPixelSize(19)
+    def paint_star(item,fav):
+        item.setText(4,'★' if fav else '☆')
+        item.setForeground(4,QColor('#ffd477' if fav else '#aaaec5'))
+        item.setFont(4,star_font)
+        item.setTextAlignment(4,Qt.AlignCenter)
+        item.setToolTip(4,'Remove favorite' if fav else 'Add favorite')
+    listing.itemClicked.connect(lambda item,col:toggle_star(item.model_key[1]) if col==4 else None)
     listing.setHeaderLabels(['Model','Provider','Type','Rate','★','Max duration'])
     listing.header().moveSection(4,0)
     listing.header().setSectionResizeMode(4,QHeaderView.Fixed)
     listing.setColumnWidth(4,56)
     header=listing.header()
     header.moveSection(header.visualIndex(5),2)
+    header.setResizeContentsPrecision(40)
     header.setSectionsClickable(True)
     header.setSectionsMovable(False)
     header.setCursor(Qt.PointingHandCursor)
@@ -274,9 +285,15 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             return
         if (o.model.currentData() or {}).get('id')==mid:
             o.star.setText('☆' if removing else '★')
-        top=listing.verticalScrollBar().value()
-        fill()
-        listing.verticalScrollBar().setValue(top)
+        if favorites.isChecked() or sort.currentIndex()//2==4:
+            top=listing.verticalScrollBar().value()
+            fill()
+            listing.verticalScrollBar().setValue(top)
+        else:
+            for i in range(listing.topLevelItemCount()):
+                item=listing.topLevelItem(i)
+                if item.model_key[1]==mid:paint_star(item,not removing)
+            details()
         if not listing.topLevelItemCount() and favorites.isChecked():
             name.setText('No matching favorites')
             info.setText('Turn off ★ Favorites to see other models.')
@@ -296,10 +313,17 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         except OSError as e:
             QMessageBox.warning(d,'Could not save model visibility',str(e))
             return
-        # Rebuild the picker only. Hiding a model must not replace a live draft.
-        fill()
-        if not hidden.isChecked() and listing.topLevelItemCount():
-            listing.setCurrentItem(listing.topLevelItem(min(row,listing.topLevelItemCount()-1)))
+        # Preserve the other rows, in-flight duration lookups and live draft.
+        if hidden.isChecked():
+            item.setText(0,('[Hidden]  ' if m['id'] in ids else '')+item.title)
+        else:
+            missing_limits.pop(item.model_key,None)
+            with QSignalBlocker(listing):
+                listing.takeTopLevelItem(row)
+                count=listing.topLevelItemCount()
+                if count:listing.setCurrentItem(listing.topLevelItem(min(row,count-1)))
+        details()
+        update_footer()
         listing.verticalScrollBar().setValue(top)
     visibility.clicked.connect(toggle_visibility)
     # Catalogs can omit the input schema. Fetch only visible rows unless sorting
@@ -314,7 +338,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
     class ModelRow(QTreeWidgetItem):
         def __lt__(self,other):
             # Reorder in place as limits arrive, keeping the current row and stars.
-            a,b=self.data(5,Qt.UserRole),other.data(5,Qt.UserRole)
+            a,b=self.limit,other.limit
             if a is None or b is None:
                 if a is b:return False
                 return (a is None) if header.sortIndicatorOrder()==Qt.DescendingOrder else (b is None)
@@ -350,7 +374,7 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
                 pass
             item=missing_limits.pop(key,None)
             if item is not None:
-                item.setData(5,Qt.UserRole,value)
+                item.limit=value
                 item.setText(5,f'{value} s' if value else '—')
                 item.setToolTip(5,'Maximum video duration' if value else 'Duration unavailable')
                 changed=True
@@ -367,9 +391,10 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         if sorting:
             indices=range(listing.topLevelItemCount())
         for i in indices:
-            p,m=listing.topLevelItem(i).data(0,Qt.UserRole)
-            key=p,m['id']
+            item=listing.topLevelItem(i)
+            key=item.model_key
             if key not in missing_limits or key in pending:continue
+            p,m=item.data(0,Qt.UserRole)
             pending[key]=pool.submit(o.fetch_duration_limit,p,m,getattr(o,keys[p]))
             if len(pending)>=2:break
     def fill(*_):
@@ -418,6 +443,8 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         elif column==5:matches.sort(key=lambda row:(row[8] is None,(-1 if descending else 1)*(row[8] or 0)))
         elif column==6:matches.sort(key=lambda row:recent.index(row[6]['id']))
         else:matches.sort(key=lambda row:row[column].casefold(),reverse=bool(descending))
+        rows_to_add=[]
+        selected=None
         for title,provider_name,media,shown,unstarred,p,m,_cost,limit in matches:
             mid=m['id']
             fav=not unstarred
@@ -425,26 +452,24 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
             duration=f'{limit} s' if limit is not None else '…' if (p,mid) in missing_limits else '—'
             item=ModelRow([label_text,provider_name,media,shown,'',duration])
             if (p,mid) in missing_limits:missing_limits[p,mid]=item
-            item.setData(5,Qt.UserRole,limit)
+            item.limit=limit
+            item.model_key=(p,mid)
+            item.title=title
             item.setToolTip(5,'Longest advertised output across modes' if limit else
                             'Checking provider limits' if duration=='…' else
                             'No published duration found' if media=='Video' else 'Not applicable')
             item.setData(0,Qt.UserRole,(p,m))
             item.setToolTip(0,mid)
-            listing.addTopLevelItem(item)
-            star=QPushButton('★' if fav else '☆')
-            star.setAutoDefault(False)
-            star.setFocusPolicy(Qt.NoFocus)
-            star.setToolTip('Remove favorite' if fav else 'Add favorite')
-            star.setAccessibleName(star.toolTip()+' '+title)
-            star.setCursor(Qt.PointingHandCursor)
-            color='#ffd477' if fav else '#aaaec5'
-            star.setStyleSheet('QPushButton {color:'+color+';font-size:19px;background:transparent;border:none;padding:0;} QPushButton:hover {background:#423564;color:#ffe198;}')
-            star.clicked.connect(lambda checked=False,key=mid:toggle_star(key))
-            listing.setItemWidget(item,4,star)
-            if key==(p,mid):listing.setCurrentItem(item)
+            paint_star(item,fav)
+            rows_to_add.append(item)
+            if key==(p,mid):selected=item
+        listing.addTopLevelItems(rows_to_add)
+        if selected is not None:listing.setCurrentItem(selected)
         if not listing.currentItem() and listing.topLevelItemCount():listing.setCurrentItem(listing.topLevelItem(0))
         details()
+        update_footer()
+    def update_footer():
+        column=sort.currentIndex()//2
         missing=missing_catalogs()
         for code,button in retries.items():
             button.setVisible(code in missing and has_key(code) and not loading(code))
