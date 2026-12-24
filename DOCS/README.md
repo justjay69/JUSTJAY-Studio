@@ -1,12 +1,23 @@
-# JUSTJAY Studio documentation
+# JUSTJAY Studio v0.10.10 Alpha · Windows
 
-**v0.7.3 Alpha**
+- [Quick Start](Quick-Start.pdf) walks through a first clip in two pages.
+- [User manual](User-Manual.pdf) includes a clickable contents page and 26 illustrated topics.
+- [Offline HTML guide](User-Guide.html) supports search and full-size screenshots. Download the documentation folder before opening the guide and keep Images beside the HTML file.
 
-- [Interactive offline user guide](User-Guide.html)
-- [Full illustrated user manual (PDF)](User-Manual.pdf)
-- [Quick start (PDF)](Quick-Start.pdf)
-- [Kinovi setup and limitations](../KINOVI-TEST.md)
+## Find a task in the manual
 
-The guides describe the current three-provider workflow, persistent duration, references, live validation, projects, playback and continuation. Audio duration badges are included in the published v0.7.3 update.
+| Pages | Tasks |
+| --- | --- |
+| 3–4 | Install Studio, connect an account and create a clip |
+| 5–9 | Check MartLLM limits, Vivix estimates, Kinovi credits and Dreamina sign-in |
+| 10–11 | Filter models, sort by duration and rate, and open model documentation |
+| 12–16 | Configure a prompt, attach files and review Cameos |
+| 17–20 | Upscale, track a job, preview results, trim and save a cover |
+| 21–24 | Continue a scene, review joins, compare takes and export a story |
+| 25–28 | Manage media, restore projects, recover jobs and back up Studio |
 
-All screenshots are fresh v0.7.3 offline demonstration captures supplied by the maintainer. They use synthetic model contracts and illustrative values, not live quotes or playback certification. Audio badges are included in the published update.
+## Install this documentation
+
+Close Studio. Copy DOCS and Open-User-Guide.bat into the installation folder alongside Start.bat. Replace the existing guide files when prompted. The default Windows installation treats Docs and DOCS as the same folder. Open Studio → User guide or run Open-User-Guide.bat.
+
+Windows captures show an offline demonstration. Model settings and prices are illustrative. Confirm availability, file sharing and charges in your account before submission.

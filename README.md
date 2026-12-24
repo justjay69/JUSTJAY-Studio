@@ -246,8 +246,8 @@ Close Studio and back up your installation. Extract the updated application file
 
 ## Getting started
 
-1. Select MartLLM, Vivix AI or Kinovi AI from the provider selector.
-2. Click **Studio → API key** to configure that provider. Open **Choose a model** to check rates. Use **Refresh models** at the bottom of that window to reload the selected catalog early.
+1. Choose MartLLM, Vivix AI, Kinovi AI or Dreamina Direct. For Dreamina, follow the Dreamina Direct setup above and skip the API key step.
+2. For MartLLM, Vivix AI and Kinovi AI, choose **Studio → API key** to connect the selected provider. Open **Choose a model** to check rates. Use **Refresh models** at the bottom of that window to reload the selected catalog early.
 
    Studio caches catalogs and model settings locally for seven days. The next use after expiry triggers a background refresh. Opening and sorting the list use saved durations. Kinovi and MartLLM keep known maximum durations across catalog refreshes and updates. Connecting a provider or loading a full catalog checks missing durations in the background. You can close the picker and keep using Studio. A dash means no limit is known. Use **Load missing durations** to retry outstanding lookups for filtered videos. Kinovi public rates and MartLLM list prices update in the background when you open the picker. MartLLM supplies prices with the catalog, so only pricing changes are applied between full refreshes. Dreamina uses live quotes and Vivix uses configured rates. Always validate the price before generating.
 3. Choose a model, enter a prompt and attach any supported references.
@@ -276,7 +276,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The written guides now cover v0.7.3; illustrations use fresh v0.7.3 offline demonstration captures, including audio duration badges.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.10 guide includes 40 Windows captures covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 
