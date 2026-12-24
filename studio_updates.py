@@ -1,10 +1,10 @@
-"""Check a versioned GitHub manifest and install only verified Studio modules."""
+"""Check a versioned GitHub manifest and install verified Studio modules and documentation."""
 from pathlib import Path
 from datetime import datetime
 import hashlib, json, os, queue, re, shutil, subprocess, sys, tempfile, threading
 import requests
 
-VERSION = '0.10.10'
+VERSION = '0.10.11'
 ROOT = Path(__file__).resolve().parent
 REPO = 'justjay69/JUSTJAY-Studio'
 MANIFEST = 'studio-update.json'
@@ -29,6 +29,89 @@ def download(url,limit):
             if len(data)>limit:raise ValueError('Update exceeds size limit.')
         return bytes(data)
 
+DOC_FILES={'User-Guide.html','User-Manual.pdf','Quick-Start.pdf'}
+DOC_INDEX='docs-update.json'
+
+def docs_root():
+    return ROOT/'Docs' if (ROOT/'Docs').exists() or not (ROOT/'DOCS').exists() else ROOT/'DOCS'
+
+def doc_path(name):
+    if name not in DOC_FILES|{DOC_INDEX} and not re.fullmatch(r'Images/[A-Za-z0-9][A-Za-z0-9_-]{0,120}\.png',name):
+        raise ValueError('Invalid documentation path.')
+    root=docs_root()
+    target=root/name
+    for path in (root,target.parent,target):
+        if path.is_symlink() or (path.exists() and getattr(path.stat(),'st_file_attributes',0)&1024):
+            raise ValueError('Cannot update linked documentation files.')
+    return target
+
+def doc_hash(name,data):
+    if name.endswith('.html'):return digest(data)
+    return hashlib.sha256(data).hexdigest()
+
+def docs_changes(base,meta):
+    from concurrent.futures import ThreadPoolExecutor
+    if meta.get('format')!=1:raise ValueError('Unknown guide format.')
+    revision=version(meta['version'])
+    files=meta['files']
+    if not DOC_FILES<=set(files) or len(files)>200 or DOC_INDEX in files:
+        raise ValueError('Incomplete guide manifest.')
+    marker=doc_path(DOC_INDEX)
+    raw=(json.dumps(meta,indent=2)+'\n').encode()
+    old=marker.read_bytes() if marker.exists() else b''
+    try:
+        if old and version(json.loads(old)['version'])>revision:return {}
+    except (KeyError,TypeError,ValueError):pass
+    pending=[]
+    total=0
+    for name,entry in files.items():
+        target=doc_path(name)
+        size=entry['size']
+        if type(size)!=int or not 0<size<=24000000 or not re.fullmatch('[0-9a-f]{64}',entry['sha256']):
+            raise ValueError('Invalid documentation file metadata.')
+        total+=size
+        if total>64000000:raise ValueError('Documentation exceeds size limit.')
+        if target.is_file() and target.stat().st_size<=24000000 and doc_hash(name,target.read_bytes())==entry['sha256']:continue
+        pending.append(name)
+    def fetch(name):
+        entry=files[name]
+        data=download(base+'DOCS/'+name,entry['size']+65536)
+        if doc_hash(name,data)!=entry['sha256']:raise ValueError('Checksum failed for '+name)
+        return name,data
+    # Fetch from one pinned revision. Only the UI thread commits the verified batch.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        changes=dict(pool.map(fetch,sorted(pending,key=lambda name:name.endswith('.html'))))
+    if changes or old.replace(b'\r\n',b'\n')!=raw:changes[DOC_INDEX]=raw
+    return changes
+
+def install_docs(changes):
+    if not changes:return
+    backup=ROOT/'UpdateBackups'/datetime.now().strftime('%Y%m%d-%H%M%S-%f')/'Docs'
+    with tempfile.TemporaryDirectory(dir=ROOT,prefix='.docs-stage-') as folder:
+        stage=Path(folder)
+        for name,data in changes.items():
+            target=doc_path(name)
+            target.parent.mkdir(parents=True,exist_ok=True)
+            (stage/name).parent.mkdir(parents=True,exist_ok=True)
+            (stage/name).write_bytes(data)
+            if target.exists():
+                (backup/name).parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(target,backup/name)
+        done=[]
+        try:
+            for name in changes:
+                os.replace(stage/name,doc_path(name))
+                done.append(name)
+        except Exception:
+            failed=[]
+            for name in reversed(done):
+                try:
+                    if (backup/name).exists():shutil.copy2(backup/name,doc_path(name))
+                    else:doc_path(name).unlink(missing_ok=True)
+                except OSError:failed.append(name)
+            if failed:raise RuntimeError('Restore files from '+str(backup)+': '+', '.join(failed))
+            raise
+
 def check():
     sha=download('https://api.github.com/repos/'+REPO+'/git/ref/heads/main',16384)
     commit=json.loads(sha)['object']['sha']
@@ -36,7 +119,11 @@ def check():
     base=f'https://raw.githubusercontent.com/{REPO}/{commit}/'
     raw=download(base+MANIFEST,32768)
     meta=json.loads(raw)
-    if version(meta['version'])<=version(VERSION):return None
+    if version(meta['version'])<version(VERSION):return None
+    if version(meta['version'])==version(VERSION):
+        docs=meta.get('docs')
+        if not docs:return None
+        return {'version':docs['version'],'changes':docs_changes(base,docs)}
     hashes=meta['files']
     if meta.get('format')!=1 or set(hashes)!=FILES or not all(re.fullmatch('[0-9a-f]{64}',v) for v in hashes.values()):
         raise ValueError('This release requires a full Studio installation. See the GitHub README.')
@@ -125,6 +212,18 @@ def attach(o,menu):
             return
         if action=='check':
             if silent and not automatic.isChecked():return
+            if isinstance(data,dict):
+                try:install_docs(data['changes'])
+                except Exception as exc:
+                    message='Could not refresh the guide. Close open PDFs and check again.'
+                    if silent:o.statusBar().showMessage(message,12000)
+                    else:QMessageBox.warning(o,'Studio documentation',message+'\n'+str(exc))
+                    return
+                changed=bool(data['changes'])
+                msg='Studio '+VERSION+' Alpha is up to date. Documentation '+data['version']+(' updated.' if changed else ' is up to date.')
+                if not silent:QMessageBox.information(o,'Studio updates',msg)
+                elif changed:o.statusBar().showMessage(msg,9000)
+                return
             if data is None:
                 if not silent:QMessageBox.information(o,'Studio updates','Studio '+VERSION+' Alpha is up to date.')
                 return

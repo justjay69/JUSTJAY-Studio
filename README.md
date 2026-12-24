@@ -1,8 +1,16 @@
 # JUSTJAY Studio
 
-**v0.10.10 Alpha · AI Creative Workspace for Windows**
+**v0.10.11 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## Offline guide updates in v0.10.11
+
+Studio → User guide opens the local copy in Docs. With startup checks enabled, Studio checks the guide, both PDFs and screenshots after an app upgrade restarts and on later launches. Documentation revisions can ship independently. Only missing or changed files download. The last installed guide stays usable offline. Reopen or refresh the browser tab after an update.
+
+If startup checks are off, choose Studio → Check for updates once after restarting to refresh the guide. Close open PDFs if Windows blocks replacement, then check again. The app and guide versions can differ. The first sync from an older guide downloads about 10 MB.
+
+While a job runs, an empty preview now reads “Generation in progress”. An existing preview keeps its filename.
 
 ## Studio Comet in v0.10.10
 
@@ -193,11 +201,13 @@ If a library file is missing, **Remove entry…** moves the entry to Library Tra
 
 Studio checks this public GitHub repository once shortly after launch. Use **Studio → Check for updates…** to check manually, or turn off **Check for updates on startup**. Checks require no provider key and send no project data. Background check failures are silent. A manual check reports connection problems.
 
-Save your project and close other Studio instances before choosing **Update and restart**. Choose **Later** to keep working. Updates replace only listed application modules and the release manifest. Previous copies go in dated folders under `UpdateBackups`. To restore a backup, close Studio and copy its contents back into the application directory. Existing settings, media, projects and virtual environment stay in place. Earlier versions need a one-time manual upgrade.
+Save your project and close other Studio instances before choosing **Update and restart**. Choose **Later** to keep working. App updates replace the listed modules and release manifest. Studio verifies and installs documentation separately, without a second restart. Previous copies go in dated folders under `UpdateBackups`. To restore a backup, close Studio and copy its contents back into the application directory. Existing settings, media, projects and virtual environment stay in place. Earlier versions need a one-time manual upgrade.
 
 ### Publishing updates
 
-For compatible releases, bump VERSION in studio_updates.py and the window titles, then run `python tools/build_update.py "Release notes"` from a clean checkout. Commit studio-update.json alongside the exact module files on main. The client fetches files from one pinned commit and checks their SHA-256 hashes after normalizing CRLF. This trusts the GitHub repository and HTTPS. New dependencies or changes to the module list require a full installer and a new manifest format. Routine commits without a version bump do not prompt users.
+For compatible releases, bump VERSION in studio_updates.py and the window titles, then run `python tools/build_update.py "Release notes"` from a clean checkout. Commit studio-update.json alongside the exact module files on main. The client fetches files from one pinned commit and checks their SHA-256 hashes after normalizing CRLF. This trusts the GitHub repository and HTTPS. New dependencies or changes to the module list require a full installer and a new manifest format. Routine commits without an app version bump do not trigger an app restart.
+
+For a guide-only release, update DOCS, then run `python tools/build_update.py --docs-only X.Y.Z` with a higher numeric guide revision. Commit the changed files and studio-update.json together. Run `python tools/test_docs_update.py` to check downloads, offline behavior, rollback and repair. Keep the app module list unchanged. Guide updates do not delete other files in Docs.
 
 ## What's new in v0.8.0 Alpha
 

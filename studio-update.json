@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.10.10",
-  "notes": "Studio Comet shows generation and upscale activity, elapsed time and status. Click the banner to switch previews.",
+  "version": "0.10.11",
+  "notes": "Studio now automatically refreshes the offline guide, PDFs and screenshots after restart and on future startup checks. Empty previews show Generation in progress during jobs.",
   "files": {
     "alpha_ui.py": "dbedbb6d239f24296e94b3f803824593c485291a91c642c6e3d75645f421f1ec",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
@@ -16,13 +16,191 @@
     "picker.py": "173377f8b6929e24d1fb81fc76f4148898e9f87f964c0f732f60270b38d32ea5",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "7ca18c5fab51bc1616bf1be9f90ea29f23d3eaeda348359ce5bc457eee33a0ce",
+    "studio.py": "ac58b9d170b5e3dddf56c342fb4a88194c9b5cc7e16d122fb488b84836497b82",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "6f30522e0abb389d560f054e87543dbeeff083336ed05fe8e6e26a837fa110a7",
+    "studio_updates.py": "ae20edf94482a5ae33c06dc8bf640525e8f262283099e56e8c7e1cedce888354",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "5b081ab31f25adbdf9f19e6f95c9f669feb4274a1aba02eeeaef26b3debc361b",
+    "workbench.py": "8b0561230ff1979637801ecfd75a74157fceeaa12b1f04a315788225c6481862",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
+  },
+  "docs": {
+    "format": 1,
+    "version": "0.10.10",
+    "files": {
+      "Images/01-MartLLM-workspace.png": {
+        "size": 309542,
+        "sha256": "15c8f181a48418d480321f4f580dd48f5a77a2544a99d3d2d4509b30f45c01a7"
+      },
+      "Images/02-model-filters.png": {
+        "size": 109256,
+        "sha256": "61058b80f756ef4b6d7a8126d8791e6eac29ffef380ec3682207c760099ef397"
+      },
+      "Images/03-video-audio-reference-badges.png": {
+        "size": 22826,
+        "sha256": "3845dfeea9ab2d5c5742998c0096d9cedd537eeb7c597f2be4f849dd491dff84"
+      },
+      "Images/04-model-settings.png": {
+        "size": 17150,
+        "sha256": "7fd2b749507a05fca3ddde54f1e00ad4b8022196621ff3a33e32d4addf015d21"
+      },
+      "Images/05-expanded-prompt.png": {
+        "size": 43061,
+        "sha256": "bac86613ce9abcdc47007e47658a20972bc51e48bd4a93353055437165a14e8b"
+      },
+      "Images/06-filename-options.png": {
+        "size": 301651,
+        "sha256": "68b88145f37eedcf5431b7534763236d8382c1d1bc7223845b1ac267bc7ad213"
+      },
+      "Images/07-MartLLM-model-info.png": {
+        "size": 37292,
+        "sha256": "8635c4fb72127646961bedb856a7b767eea3d579c2bbc884af04657c2c08de4b"
+      },
+      "Images/08-Vivix-workspace.png": {
+        "size": 317447,
+        "sha256": "fbd10a66ccfee60286d65eedbc8cc0f8c0d494e1243fb739d45b8fe0cbb592de"
+      },
+      "Images/09-Kinovi-workspace.png": {
+        "size": 303442,
+        "sha256": "0f1697bb84b6cee9c686cdeb9b5bcb20b5727d600c80eaa076bfd3d3017491a7"
+      },
+      "Images/10-Kinovi-simplified-settings.png": {
+        "size": 23172,
+        "sha256": "b962fc9d71fd8363237cfcb427792181d7f4e2dc8652520d4a907c7fd83156ac"
+      },
+      "Images/11-Kinovi-model-info.png": {
+        "size": 67523,
+        "sha256": "13f1ed302bc96decfa159389e4066e7b045ca43ca80a67c1cd5de9161f5585f6"
+      },
+      "Images/12-media-library.png": {
+        "size": 184655,
+        "sha256": "7d70c4a2ec8a3e7fd7ed1e5fe35a779d0aaaa6107da528b335fa619491c62f8e"
+      },
+      "Images/13-generation-history.png": {
+        "size": 56304,
+        "sha256": "da1bae4fd5d6118aa6472f7ff8849437756076a3e3c0ed69acc4674271db9c47"
+      },
+      "Images/14-continuation-video-tail.png": {
+        "size": 68837,
+        "sha256": "463f446ad8bdb312f74a35e5da0dac8de0fd0e4d20008c9fef31d80f2aaafbd4"
+      },
+      "Images/15-continuation-final-frame.png": {
+        "size": 30445,
+        "sha256": "5c80a55ff3cfe3fc9fa797f157bbb0bce680209f96dc3fa33b2ec69b5ba516c4"
+      },
+      "Images/16-output-preview.png": {
+        "size": 303442,
+        "sha256": "0f1697bb84b6cee9c686cdeb9b5bcb20b5727d600c80eaa076bfd3d3017491a7"
+      },
+      "Images/17-duration-dropdown-detail.png": {
+        "size": 27230,
+        "sha256": "18da5955211c95fd7ac125ae93bf6b5985b2e83cfffbe90ff3dbed9b5e72e43b"
+      },
+      "Images/18-Kinovi-optional-seed.png": {
+        "size": 7455,
+        "sha256": "544ead0a6d9507003ee0d2ff2d77652c34f0238b716e355665760cfddadac411"
+      },
+      "Images/19-technical-log.png": {
+        "size": 292754,
+        "sha256": "f7c1b127cca67e2c4ead7a66cca35b967ec88acc34363e77911d549959c1f2ca"
+      },
+      "Images/20-expanded-references.png": {
+        "size": 92696,
+        "sha256": "df44825aa9408ab73b578340a09697de72440a52edc4ac3132c719e697293597"
+      },
+      "Images/21-saved-cameos.png": {
+        "size": 58937,
+        "sha256": "5032745cb396e0f82b4460ebee24d63be9fb3e74390750e44608ff0a608276df"
+      },
+      "Images/22-Dreamina-workspace.png": {
+        "size": 269785,
+        "sha256": "3800d969c6dd08746d5ec841654aef3f05a98be9b776b14138d7219bf1f71d63"
+      },
+      "Images/23-upscale-multiplier.png": {
+        "size": 357866,
+        "sha256": "183cccb2d83da6ae632b157dccd1721b02f20ef8620ef81a71df9e73d1c28ad6"
+      },
+      "Images/24-upscale-resolution.png": {
+        "size": 358639,
+        "sha256": "68e07da1672b0edd2c47bfe5eed6a75d580a612d27fb25c6f6ad0e7b3d0eeea7"
+      },
+      "Images/25-studio-comet.png": {
+        "size": 340629,
+        "sha256": "b19f865e0689a81a1256109aeae5829a1df311bf04e36004cae13b7738597fdc"
+      },
+      "Images/26-story-studio.png": {
+        "size": 263693,
+        "sha256": "015017704b8c24e3bd2f525e220930704b1f039a5097ed99d1681fcb9b48d317"
+      },
+      "Images/27-trim-and-cover.png": {
+        "size": 181401,
+        "sha256": "782db4252bedbe921daa498fd763e8afc1b7eb504f297c8a238c38de115712ee"
+      },
+      "Images/28-review-join.png": {
+        "size": 121653,
+        "sha256": "4bd9129fd6552303812e0fe7e9f48b52cd2b9c41bd34603afdd1e61ccb9f0807"
+      },
+      "Images/29-cinematic-cut.png": {
+        "size": 122862,
+        "sha256": "f269c7f5d450c84245e938b0b150122e841ad5df503393054d6a9968f9f80cde"
+      },
+      "Images/30-take-manager.png": {
+        "size": 59467,
+        "sha256": "7869e70230814d454c1897a398ced9caab6355ce327b0c27602a652792757087"
+      },
+      "Images/31-dreamina-setup.png": {
+        "size": 31471,
+        "sha256": "0258fd38a1c2a7ed332f7139f67b4ebeaa3890f71790cf433ac3820c9c2f00b6"
+      },
+      "Images/32-open-creation.png": {
+        "size": 23677,
+        "sha256": "eb324308c1c7ec2de5d72c8f105eb69824fc14e9068c1b41ae4ad2e502cef6ef"
+      },
+      "Images/33-compare-prices.png": {
+        "size": 98227,
+        "sha256": "2107d8ca8a028734c7d7487aff3eacb07a6ad90baccd7a5bb3f9498d06495387"
+      },
+      "Images/34-vivix-rates.png": {
+        "size": 35746,
+        "sha256": "2f3ea175b552a31362508c14cba5ef6093fa4328be43f94b58e2443beb4dfcba"
+      },
+      "Images/35-Project-menu.png": {
+        "size": 8604,
+        "sha256": "0ef43b5f560f596068ce9d44f1cb8b4688ef355ae4439cf586608ad42133776f"
+      },
+      "Images/36-Studio-menu.png": {
+        "size": 24200,
+        "sha256": "f980375d830b6d646c9d55497f8dd000e112af01f1f112b43d648a10ff4a7570"
+      },
+      "Images/37-model-links.png": {
+        "size": 7186,
+        "sha256": "fcc8f73698836dfc5f87fd1064491341bc09b8e1f43fcf7bd0423120bb71cd66"
+      },
+      "Images/38-model-catalog.png": {
+        "size": 102112,
+        "sha256": "8b5be756ef32593185c90da34e363b0575746e5c371fff425b5a7f5852e3ec6a"
+      },
+      "Images/39-edit-cameo.png": {
+        "size": 53969,
+        "sha256": "6f03a1b101b603efde76340fe3f6f97927d82dd982c1f1d17697a05fa72673d2"
+      },
+      "Images/40-review-provider-prompt.png": {
+        "size": 54444,
+        "sha256": "7e734218a063a8ba2f8996504dd368e6d9583e47cc2551cb4ec3e380eb0c9605"
+      },
+      "Quick-Start.pdf": {
+        "size": 686846,
+        "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
+      },
+      "User-Guide.html": {
+        "size": 38980,
+        "sha256": "8a3b2486bcb93c7d343b203d33d554248427ba6b440e2484d0f7a0780cabca67"
+      },
+      "User-Manual.pdf": {
+        "size": 5567787,
+        "sha256": "a8374233f34747d9fd4104ebf3ac64d61e79d31f8920ae6c4ca9c8ad8db4bfff"
+      }
+    }
   }
 }

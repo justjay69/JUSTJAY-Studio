@@ -21,3 +21,5 @@
 Close Studio. Copy DOCS and Open-User-Guide.bat into the installation folder alongside Start.bat. Replace the existing guide files when prompted. The default Windows installation treats Docs and DOCS as the same folder. Open Studio → User guide or run Open-User-Guide.bat.
 
 Windows captures show an offline demonstration. Model settings and prices are illustrative. Confirm availability, file sharing and charges in your account before submission.
+
+From Studio v0.10.11 onward, automatic startup checks refresh the offline guide, screenshots and PDFs independently of app releases. Choose Studio → Check for updates to refresh manually. If an open PDF prevents an update, close the PDF and retry.
