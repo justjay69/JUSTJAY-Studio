@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.11 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.12 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -285,6 +285,12 @@ def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
     bottom.addLayout(actions)
     actions.addWidget(o.price,1)
     actions.addWidget(o.qbtn)
+    o.connect_provider=QPushButton('Connect Provider')
+    o.connect_provider.setObjectName('generate')
+    o.connect_provider.setMinimumHeight(46)
+    o.connect_provider.setAutoDefault(False)
+    o.connect_provider.clicked.connect(o.settings)
+    actions.addWidget(o.connect_provider)
     actions.addWidget(o.gen)
     o.gen.setMinimumWidth(180)
     o.gen.setMaximumWidth(250)

@@ -451,6 +451,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             QMessageBox.warning(self,'User guide','Could not open the guide. Open the HTML file in the Docs folder manually.')
     def __init__(self):
         super().__init__(); self.cfg=load(); self.key=os.getenv('MARTLLM_API_KEY','') or keyring.get_password(SERVICE,'api') or ''; self.models=[]; self.schema={}; self.fields={}; self.refs=[]; self.cache={}; self.worker=None; self.jobs={}; self.active_job=None; self.revision=0; self.started=0; self.quoted=None; self.current=None; self.available=None; self.library=Library(ROOT/'Library'); self.pending_restore=None; self.creative_session={}; self.model_cache={}; self.last_request=None; self.expected_audio=False; self.inspected_source=None
+        self.dm_state='Setup'
         self.dm_models=[];self.dm_offer=None;self.dm_balance=None;self.dm_error="";self.dm_restore=None;self.dm_supported=False
         self.kinovi_models=[];self.kinovi_contracts={};self.kinovi_account={};self.kinovi_quote=None;self.kkey=os.getenv('KINOVI_API_KEY','') or keyring.get_password(KINOVI_SERVICE,'api') or '';self.provider='mart';self.vkey=os.getenv('VIVIX_API_KEY','') or keyring.get_password(VIVIX_SERVICE,'api') or '';self.vivix_ready=False;self.mart_models=[];self.provider_widgets=[]
         self.dm_store=picker.ModelStore(ROOT,'dreamina','cli')
@@ -460,9 +461,10 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.11 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.12 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
+        self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
         self.browse_button=QPushButton('Browse models')
         self.browse_button.setObjectName('action')
         self.browse_button.clicked.connect(lambda:alpha_ui.browse(self,VIVIX_MODELS,model_type,rate,model_mode,audio_match))
@@ -650,6 +652,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             self.models=self.mart_models
             self.filter_models()
             self.refresh()
+        self.update_price()
     def _inspect_cursor(self):
         widget=QApplication.widgetAt(QCursor.pos())
         if widget is None:return
@@ -743,8 +746,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.dm_restore=None
         if new=='dreamina':
             self.dm_filter()
-            if self.dm_models and self.dm_store.fresh():self.balance.setText(f'Dreamina • {self.dm_balance} credits')
-            else:self.dm_refresh()
+            self.dm_refresh()
         elif new=='vivix':
             self.refresh_balance()
             self.models=[{'id':k,'display_name':v,'type':'video'} for k,v in VIVIX_MODELS.items()];self.model.blockSignals(True)
@@ -948,6 +950,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             previous=self.quoted;self.budget.setText(str(v));self.quoted=previous;self.update_price()
     def update_price(self,*args):
         self.vivix_rates.setVisible(self.provider=="vivix")
+        if hasattr(self,"connect_provider") and self.sync_connections():return
         if self.provider=='dreamina':return self.dm_price()
         if self.provider=="kinovi":return self.kinovi_update_price()
         if self.provider=="vivix":
@@ -1034,15 +1037,127 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         box=QMessageBox(self);box.setIcon(QMessageBox.Warning);box.setWindowTitle('Request failed');box.setText((msg if len(msg)<700 else 'Request failed. See technical details.')+('\n\n'+e.split('\n\n',1)[1] if '\n\n' in e else ''));box.setDetailedText(e);box.exec()
     def task_cleanup(self):
         w=self.sender();self.jobs.pop(w,None);w.deleteLater();self.update_price()
+    def provider_status(self,code):
+        if code=='dreamina':return self.dm_state
+        key={'mart':self.key,'vivix':self.vkey,'kinovi':self.kkey}[code]
+        return 'Key set' if key.strip() else 'Setup'
+
+    def needs_connection(self):
+        return self.provider_status(self.provider) not in ('Key set','Connected')
+
+    def sync_connections(self):
+        combo=self.provider_select
+        for i in range(combo.count()):
+            code=combo.itemData(i)
+            status=self.provider_status(code)
+            text=self.provider_names[code]+'  ·  '+status
+            if combo.itemText(i)!=text:
+                combo.setItemText(i,text)
+                combo.setItemData(i,'API key configured. Check balance to verify access.' if status=='Key set' else status,Qt.ToolTipRole)
+        missing=self.needs_connection()
+        self.connect_provider.setVisible(missing)
+        self.gen.setVisible(not missing)
+        self.qbtn.setVisible(not missing and self.provider!='vivix')
+        self.budget_panel.setVisible(not missing and self.provider=='mart')
+        if missing:
+            self.gen.setEnabled(False)
+            self.qbtn.setEnabled(False)
+            checking=self.provider=='dreamina' and self.dm_state in ('Checking…','Signing in…')
+            self.connect_provider.setEnabled(not checking and not self.active_job)
+            self.connect_provider.setText(self.dm_state if checking else 'Connect Provider')
+            self.price.setStyleSheet('font-size:15px;color:#cfc7ff')
+            self.price.setText('Approve access in your browser, then return to Studio.' if checking and self.dm_state=='Signing in…' else 'Checking your Dreamina session…' if checking else
+                               'Connect '+self.provider_names[self.provider]+' to generate. Local editing is available.')
+        elif self.provider=='mart':
+            self.qbtn.setEnabled(not any(kind=='quote' for _,kind in self.jobs.values()))
+        return missing
+
     def settings(self):
-        if self.provider=='dreamina':return self.dm_setup()
-        if self.provider=="kinovi":return self.kinovi_settings()
-        if self.provider=="vivix":
-            k,ok=QInputDialog.getText(self,"Vivix API key","Stored in Windows Credential Manager:",QLineEdit.Password,self.vkey)
-            if ok and k.strip():self.vkey=k.strip();keyring.set_password(VIVIX_SERVICE,"api",self.vkey);self.invalidate();self.refresh_balance()
+        if self.provider=='dreamina':return self.dm_account_action()
+        code=self.provider
+        name=self.provider_names[code]
+        service,attr,site,keys,instruction={
+            'mart':(SERVICE,'key','https://martllm.com/signup','https://martllm.com/',
+                    'Copy your first key from the dashboard, or open Dashboard → API keys to create one.'),
+            'kinovi':(KINOVI_SERVICE,'kkey','https://kinovi.ai/','https://kinovi.ai/api-keys',
+                      'Open API Keys in Kinovi and create a key for Studio.'),
+            'vivix':(VIVIX_SERVICE,'vkey','https://developers.vivix.ai/','https://developers.vivix.ai/api-keys',
+                     'Open the Vivix developer platform and choose API Keys to create a key.'),
+        }[code]
+        dialog=QDialog(self)
+        dialog.setWindowTitle('Connect to '+name)
+        dialog.setStyleSheet(workbench.DIALOG_THEME)
+        dialog.setFixedWidth(510)
+        layout=QVBoxLayout(dialog)
+        layout.setContentsMargins(24,22,24,22)
+        layout.setSpacing(14)
+        def label(text,style=''):
+            item=QLabel(text)
+            item.setWordWrap(True)
+            if style:item.setStyleSheet(style)
+            layout.addWidget(item)
+        label('Connect to '+name,'font-size:23px;font-weight:bold;color:#e5ddff')
+        label('1. Sign in or create a '+name+' account. Check your balance and add credits if needed.')
+        label('2. '+instruction)
+        links=QHBoxLayout()
+        layout.addLayout(links)
+        def visit(url):
+            if not QDesktopServices.openUrl(QUrl(url)):
+                QMessageBox.information(dialog,'Open in your browser',url)
+            else:
+                field.setFocus()
+                self.statusBar().showMessage('Return to JUSTJAY Studio → Studio → API key to finish connecting '+name+'.',15000)
+        for caption,url in [('Create account' if code=='mart' else 'Create account / Sign in',site),('Open MartLLM' if code=='mart' else 'Get API key',keys)]:
+            button=QPushButton(caption)
+            button.setToolTip(url)
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda checked=False,target=url:visit(target))
+            links.addWidget(button)
+        label('3. Return to JUSTJAY Studio, paste the key below and click Save and connect.','color:#9bf2dc;font-weight:bold')
+        label('Closed this window? Select '+name+' again and choose Studio → API key.')
+        field=QLineEdit()
+        field.setEchoMode(QLineEdit.Password)
+        field.setPlaceholderText('Enter a replacement key' if getattr(self,attr) else 'Enter API key')
+        field.setAccessibleName(name+' API key')
+        layout.addWidget(field)
+        label('Studio saves the key in Windows Credential Manager. Connecting loads account information without submitting a generation.','color:#bebcd9')
+        actions=QHBoxLayout()
+        layout.addLayout(actions)
+        cancel=QPushButton('Cancel')
+        cancel.clicked.connect(dialog.reject)
+        actions.addWidget(cancel)
+        actions.addStretch()
+        save_key=QPushButton('Save and connect')
+        save_key.setStyleSheet('background:#6b47bc;color:white;font-weight:bold')
+        save_key.setEnabled(False)
+        save_key.setDefault(True)
+        actions.addWidget(save_key)
+        field.textChanged.connect(lambda text:save_key.setEnabled(bool(text.strip())))
+        def save_credential():
+            value=field.text().strip()
+            if not value:return
+            try:keyring.set_password(service,'api',value)
+            except Exception:
+                QMessageBox.warning(dialog,'Unable to save key','Check Windows Credential Manager and try again. Your settings are unchanged.')
+                return
+            setattr(self,attr,value)
+            dialog.accept()
+        save_key.clicked.connect(save_credential)
+        field.setFocus()
+        if dialog.exec()!=QDialog.Accepted:return
+        if code=='vivix':
+            self.invalidate()
+            self.refresh_balance()
             return
-        k,ok=QInputDialog.getText(self,'MartLLM API key','Key stays in Windows credential storage:',QLineEdit.Password,self.key)
-        if ok and k.strip():self.key=k.strip();keyring.set_password(SERVICE,'api',self.key);self.cache.clear();self.reset_catalog("mart");self.current=None;self.filter_models();self.available=None;self.invalidate();self.refresh()
+        if code=='mart':
+            self.cache.clear()
+            self.available=None
+        self.reset_catalog(code)
+        self.current=None
+        self.schema={}
+        self.invalidate()
+        self.filter_models()
+        self.refresh()
     def output(self):
         p=Path(self.cfg.get('output',str(ROOT/'Output')));p.mkdir(parents=True,exist_ok=True);return p
     def folder(self):
@@ -2686,6 +2801,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
     def open_output(self):
         if hasattr(self,'last'):QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last)))
     def get_quote(self):
+        if self.needs_connection():return self.settings()
         if self.provider=='dreamina':return self.dm_get_quote()
         if self.provider=="kinovi":return self.kinovi_get_quote()
         if self.provider=="vivix":return
@@ -2737,6 +2853,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         if '/v1/images/edits' in text and ('edit' in m['id'] or '/v1/images/generations' not in text):return '/v1/images/edits'
         return '/v1/video/generations' if m.get('type')=='video' or '/v1/video/generations' in text else '/v1/images/generations'
     def generate(self):
+        if self.needs_connection():return self.settings()
         if self.provider=='dreamina':return self.dm_generate()
         if self.provider=="kinovi":return self.kinovi_generate()
         if self.provider=="vivix":return self.generate_vivix()

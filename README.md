@@ -1,8 +1,19 @@
 # JUSTJAY Studio
 
-**v0.10.11 Alpha · AI Creative Workspace for Windows**
+**v0.10.12 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## Connect a provider in v0.10.12
+
+Select a provider at the top of Create. **Connect Provider** appears before you configure an account. You can still draft prompts, organize media and edit local videos without connecting.
+
+- **MartLLM** — [Create an account](https://martllm.com/signup) or [open MartLLM](https://martllm.com/). Copy the first key from the dashboard or choose Dashboard → API keys.
+- **Kinovi AI** — sign in to [Kinovi API Keys](https://kinovi.ai/api-keys) and create a key.
+- **Vivix AI** — open the [developer platform](https://developers.vivix.ai/) and choose API Keys.
+- **Dreamina Direct** — install the [official CLI](https://dreamina.capcut.com/tools/dreamina-cli) once. Choose Sign in, approve the browser request and return to Studio. No API key is needed. Use Studio → Dreamina setup to reopen setup.
+
+For the three key-based providers, return to the setup window, paste the key and click **Save and connect**. To reopen it, select the provider and choose **Studio → API key**. Studio stores the key in Windows Credential Manager. **Key set** indicates that a key is configured. Check the balance or model catalog to verify access. Connecting does not generate media.
 
 ## Offline guide updates in v0.10.11
 
@@ -286,7 +297,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.10 guide includes 40 Windows captures covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.12 guide includes 41 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 

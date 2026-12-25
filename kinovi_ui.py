@@ -2,10 +2,9 @@
 import json, math, os, time, uuid, re
 from pathlib import Path
 from urllib.parse import urlparse
-import keyring
 from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QComboBox, QDialog, QVBoxLayout, QPlainTextEdit, QPushButton, QFormLayout, QLabel
-from kinovi import Kinovi, SERVICE, build_inputs, public_rates, attach_public_rates
+from kinovi import Kinovi, build_inputs, public_rates, attach_public_rates
 from kinovi_options import valid_value, options_plan, presentation_schema, duration_spec, duration_metadata
 from workspace import batch_suffix, write_json, publish_new, save_creation, job_folder, move_job, creation_stem
 from optimization import prepare_image
@@ -16,11 +15,6 @@ def check_stop():
     if QThread.currentThread().isInterruptionRequested():raise RuntimeError('Stopped waiting; check Kinovi dashboard or resume the saved task.')
 
 class KinoviUI:
-    def kinovi_settings(self):
-        k,ok=QInputDialog.getText(self,'Kinovi API key','Stored separately in Windows Credential Manager:',QLineEdit.Password,self.kkey)
-        if ok and k.strip():
-            keyring.set_password(SERVICE,'api',k.strip());self.kkey=k.strip();self.reset_catalog('kinovi');self.current=None;self.schema={};self.invalidate();self.kinovi_filter();self.refresh()
-
     def load_kinovi_picker(self):
         """Read the catalog without switching the workspace or loading a contract."""
         if not self.kkey or self.kinovi_models:return
@@ -468,6 +462,7 @@ class DreaminaUI:
 
     def dm_account_state(self,state):
         self.dm_state=state
+        self.sync_connections()
         self.dm_button.setText(state)
         self.dm_button.setEnabled(state in ('Setup','Sign in','Connected'))
         self.dm_button.setToolTip({
@@ -481,17 +476,22 @@ class DreaminaUI:
 
     def dm_setup(self):
         box=QMessageBox(self)
-        box.setWindowTitle('Dreamina setup')
-        box.setText('Install Dreamina Canvas CLI once. If already connected, refresh models.')
-        box.setInformativeText('For Windows, copy the official install command and run it in PowerShell. Then sign in through your browser. Studio uses the CLI account and never needs your password.')
+        box.setWindowTitle('Connect to Dreamina Direct')
+        box.setText('Dreamina uses browser sign-in. No API key is required.')
+        box.setInformativeText('Install Dreamina Canvas CLI once using the CLI guide or Copy command in PowerShell. Select Sign in, approve access in your browser, then return here. Studio loads your models automatically. To reopen this window, choose Studio → Dreamina setup.')
         cmd='irm https://dreamina.capcut.com/canvas-cli/install.ps1 | iex'
         box.setDetailedText(cmd)
+        guide=box.addButton('CLI guide',QMessageBox.ActionRole)
         copy=box.addButton('Copy command',QMessageBox.ActionRole)
         login=box.addButton('Sign in',QMessageBox.ActionRole)
         refresh=box.addButton('Refresh models',QMessageBox.ActionRole)
         box.addButton(QMessageBox.Close)
         box.exec()
-        if box.clickedButton()==copy:
+        if box.clickedButton()==guide:
+            guide_url='https://dreamina.capcut.com/tools/dreamina-cli'
+            if not QDesktopServices.openUrl(QUrl(guide_url)):
+                QMessageBox.information(self,'Open in your browser',guide_url)
+        elif box.clickedButton()==copy:
             QApplication.clipboard().setText(cmd)
             QMessageBox.information(self,'Dreamina setup','Run this in PowerShell, then return to Studio → Dreamina setup → Sign in.\n\n'+cmd)
         elif box.clickedButton()==login:self.dm_refresh(login=True)
@@ -510,7 +510,17 @@ class DreaminaUI:
                     status('Complete Dreamina authorization in your browser.')
                     auth=cli('auth','login')
                     if auth.get('status')=='authorization_required':
-                        cli('auth','wait','--device-code',auth['challenge']['deviceCode'],'--timeout','5m')
+                        challenge=auth['challenge']
+                        # Some CLI builds return the authorization page instead of launching it.
+                        if not (auth.get('browserOpened') or challenge.get('browserOpened')):
+                            link=next((challenge.get(k) for k in ('verificationUriComplete','verificationUrlComplete','authorizationUrl','verificationUrl','verificationUri') if challenge.get(k)),None)
+                            if link:
+                                url=QUrl(link)
+                                if url.scheme()!='https' or url.userInfo() or not (url.host()=='capcut.com' or url.host().endswith('.capcut.com')):
+                                    raise ValueError('Unexpected sign-in page. Use the official Dreamina CLI guide to connect.')
+                                if not QDesktopServices.openUrl(url):
+                                    raise ValueError('Could not open the browser. Check your default browser and retry Sign in.')
+                        cli('auth','wait','--device-code',challenge['deviceCode'],'--timeout','5m')
                 if not cli('auth','status').get('loggedIn'):
                     return 'Sign in',[],None,['Sign in to Dreamina in the header.']
                 state='Connected'

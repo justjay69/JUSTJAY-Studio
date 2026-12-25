@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.10.11",
-  "notes": "Studio now automatically refreshes the offline guide, PDFs and screenshots after restart and on future startup checks. Empty previews show Generation in progress during jobs.",
+  "version": "0.10.12",
+  "notes": "New Connect Provider setup for MartLLM, Kinovi, Vivix and Dreamina. Open the vendor site, then return to paste your key or approve Dreamina sign-in. Local editing remains available without an account.",
   "files": {
     "alpha_ui.py": "dbedbb6d239f24296e94b3f803824593c485291a91c642c6e3d75645f421f1ec",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
@@ -10,24 +10,24 @@
     "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
     "kinovi.py": "c1a480c0c4279165e4b6dc9694a31d151e3b36f0a8da8596f274a0711cd5534c",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
-    "kinovi_ui.py": "d3ef7dbb45128c68546605826ef7fab8125942e8627c68ad4a9f08e92db8b65e",
+    "kinovi_ui.py": "e58d8f6be91624319f37e1580814d1b6891a47182b7940c97118d5151b59111d",
     "modern_ui.py": "a558986cc632bf33c036abe9ffe95355d453e89090db1447fd0f7e3848365fb2",
     "optimization.py": "75e142be53d515a33f5c5cd60e4b9938125400d883ef3d1e0aa864c07d684a3d",
     "picker.py": "173377f8b6929e24d1fb81fc76f4148898e9f87f964c0f732f60270b38d32ea5",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "ac58b9d170b5e3dddf56c342fb4a88194c9b5cc7e16d122fb488b84836497b82",
+    "studio.py": "5b92cd298facb366a3b1ac7d46def88710de5bc83e4cf6ab11281daf6b514610",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "ae20edf94482a5ae33c06dc8bf640525e8f262283099e56e8c7e1cedce888354",
+    "studio_updates.py": "bba902fb3d04f8930567d8b952eabcb8322e702f9620a8933dc937fe249b0844",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "8b0561230ff1979637801ecfd75a74157fceeaa12b1f04a315788225c6481862",
+    "workbench.py": "252afb490ffc182c7f37a4ba84879541abe721369acc6562719d66508afd4aba",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
     "format": 1,
-    "version": "0.10.10",
+    "version": "0.10.12",
     "files": {
       "Images/01-MartLLM-workspace.png": {
         "size": 309542,
@@ -189,13 +189,17 @@
         "size": 54444,
         "sha256": "7e734218a063a8ba2f8996504dd368e6d9583e47cc2551cb4ec3e380eb0c9605"
       },
+      "Images/41-connect-provider.png": {
+        "size": 45590,
+        "sha256": "e34e8608ed843d1def25727802361cc0aa41176bc1978d6fe5f29353d8e537e8"
+      },
       "Quick-Start.pdf": {
         "size": 686846,
         "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
       },
       "User-Guide.html": {
-        "size": 38980,
-        "sha256": "8a3b2486bcb93c7d343b203d33d554248427ba6b440e2484d0f7a0780cabca67"
+        "size": 40726,
+        "sha256": "fed46a1d29f89ed5e8f3cb07c95d62fbae9f6712022beb726bf774e43ce20c4f"
       },
       "User-Manual.pdf": {
         "size": 5567787,

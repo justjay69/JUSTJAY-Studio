@@ -1,8 +1,10 @@
-# JUSTJAY Studio v0.10.10 Alpha · Windows
+# JUSTJAY Studio v0.10.12 Alpha · Windows
 
 - [Quick Start](Quick-Start.pdf) walks through a first clip in two pages.
 - [User manual](User-Manual.pdf) includes a clickable contents page and 26 illustrated topics.
 - [Offline HTML guide](User-Guide.html) supports search and full-size screenshots. Download the documentation folder before opening the guide and keep Images beside the HTML file.
+
+The HTML guide includes the v0.10.12 Connect Provider workflow. The two PDFs cover v0.10.10. Their Studio → API key menu path still works.
 
 ## Find a task in the manual
 
