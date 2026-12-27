@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.12 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.13 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -1547,7 +1547,8 @@ class TrimVideo(QDialog):
         self.seek=PlaybackSlider(self.player,play_on_click=False)
         timeline.addWidget(self.seek,1)
         self.clock=label(timeline,'0.000 s')
-        self.player.durationChanged.connect(lambda ms:self.seek.setRange(0,ms))
+        # Keep the source timeline stable even if the backend reports zero or late metadata.
+        self.seek.setRange(0,round(duration*1000))
         self.player.positionChanged.connect(self.position)
         self.range_play=False
         self.seek.sliderPressed.connect(self.cancel_range)

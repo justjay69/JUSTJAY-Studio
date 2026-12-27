@@ -1,8 +1,12 @@
 # JUSTJAY Studio
 
-**v0.10.12 Alpha · AI Creative Workspace for Windows**
+**v0.10.13 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## Trim playback in v0.10.13
+
+The Trim slider now uses the same source duration as **Set start** and **Set end**. It follows playback even when the player reports a missing or incorrect duration.
 
 ## Connect a provider in v0.10.12
 
