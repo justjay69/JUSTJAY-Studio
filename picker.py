@@ -239,3 +239,102 @@ def model_page(provider, model):
                 return 'Open '+family.capitalize()+' '+version+' guide','https://dreamina.capcut.com/'+path
         return 'Open Dreamina','https://dreamina.capcut.com/'
     raise ValueError('Unknown provider')
+
+
+def reference_info(provider, model, detail, video):
+    """Return a sortable image count, compact label and Studio input details.
+    None = unknown, -1 = accepts refs but no published count, 0 = no ordinary refs.
+    """
+    from kinovi import reference_field
+    kinds = ('Image', 'Video', 'Audio') if video else ('Image',)
+    counts = dict.fromkeys(kinds)
+    notes = []
+    frames = []
+    required = set()
+
+    def cap(value):
+        return value if type(value) is int and value >= 0 else -1
+
+    if provider == 'vivix':
+        counts.update(Image=8, Video=4, Audio=4)
+        frames = ['First', 'Last']
+        notes += ['Use frames or references separately.', 'Video and audio each allow 20 s total, 15 s per file.']
+    elif provider == 'dreamina':
+        modes = model.get('modes') or {}
+        mode = 'm2v' if video else 'i2i'
+        if modes and mode not in modes:
+            counts = dict.fromkeys(kinds, 0)
+        elif mode in modes:
+            rules = modes[mode].get('references') or {}
+            total = cap(rules.get('max'))
+            if total >= 0:
+                notes.append(f'Combined limit · {total} files')
+            for kind in kinds:
+                rule = next((r for r in rules.get('types') or []
+                             if str(r.get('mediaType')).lower() == kind.lower()), {})
+                if rule or not video:
+                    n = cap(rule.get('max'))
+                    counts[kind] = min(n,total) if n >= 0 and total >= 0 else n if video else max(n,total)
+                    if rule.get('min'):required.add(kind)
+                elif total == 0:
+                    counts[kind] = 0
+        if 'first_last_frame' in modes:
+            frames = ['First']
+            rules = modes['first_last_frame'].get('references') or {}
+            if rules.get('max') != 1:frames.append('Last')
+            notes.append('Use frames separately. First frame required in frame mode.')
+    else:
+        key = 'parameters' if provider == 'mart' else 'jsonSchema'
+        schema = (detail or {}).get(key) or model.get(key) or {}
+        props = schema.get('properties') if isinstance(schema,dict) else None
+        if not isinstance(props,dict) or not props:
+            return None, 'Unknown', 'Reference support unknown'
+        def field(kind, role='Reference'):
+            if provider == 'kinovi':
+                return reference_field(schema,kind,role)
+            if role != 'Reference':
+                name = 'image_url' if role == 'First frame' else 'end_image_url'
+                return name if name in props and props[name].get('type') != 'array' else None
+            k = kind.lower()
+            names = ['input_audio' if k=='audio' else 'input_'+k+'s',
+                     'reference_'+k+'s','reference_'+k+'_urls',k+'_urls','input_'+k+'s',k+'_url']
+            if kind == 'Image':names.append('image')
+            return next((name for name in names if name in props),None)
+        for kind in kinds:
+            name = field(kind)
+            if name in ('uploadedUrls','urls'):
+                notes.append('Shared URL input · media types unspecified')
+                continue
+            if not name:
+                if not any(k in schema for k in ('oneOf','anyOf','allOf','$ref')):
+                    counts[kind] = 0
+                continue
+            spec = props[name]
+            if spec.get('type') == 'array' or 'items' in spec or 'maxItems' in spec:
+                counts[kind] = cap(spec.get('maxItems'))
+            elif spec.get('type') == 'string':
+                counts[kind] = 1
+            if name in (schema.get('required') or []):required.add(kind)
+        if video:
+            for role in ('First','Last'):
+                name = field('Image',role+' frame')
+                if name:
+                    frames.append(role)
+                    if name == field('Image'):
+                        notes.append('First frame shares the image input.')
+            if any(k in props for k in ('audio','generate_audio','enable_audio','sound','generateAudio')):
+                notes.append('Audio output setting available')
+            if model['id']=='happywan-video-generation':
+                notes.append('Use frames or references separately.')
+        for label,names in [('Resolution',('resolution','output_resolution')),('Aspect',('aspect_ratio','aspectRatio','ratio'))]:
+            choices = next((props[k]['enum'] for k in names if k in props and props[k].get('enum')),None)
+            if choices:notes.append(label+' · '+', '.join(map(str,choices)))
+    def show(n):
+        if n is None:return 'Unknown'
+        if n == -1:return 'Yes, limit unspecified'
+        return f'Up to {n}' if n else 'No'
+    lines = [kind+' refs · '+show(n)+(' (required)' if kind in required else '') for kind,n in counts.items()]
+    if frames:lines.append('Frames · '+' + '.join(frames))
+    n = counts['Image']
+    short = 'Yes' if n == -1 else 'Frames' if n == 0 and frames else show(n)
+    return n,short,'\n'.join(lines+list(dict.fromkeys(notes)))

@@ -1,33 +1,33 @@
 {
   "format": 1,
-  "version": "0.10.13",
-  "notes": "Trim uses the same source duration for the playback slider and trim controls so missing or incorrect player duration no longer pins the slider to zero.",
+  "version": "0.10.14",
+  "notes": "Compare image reference limits, filter by count and inspect video inputs. MartLLM and Kinovi warn when attached images exceed a known limit.",
   "files": {
-    "alpha_ui.py": "dbedbb6d239f24296e94b3f803824593c485291a91c642c6e3d75645f421f1ec",
+    "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "c3be6c478965bbab38c9603f6037d5c6fec97da8ccfdcffebe3e60515884dbd0",
     "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
     "kinovi.py": "c1a480c0c4279165e4b6dc9694a31d151e3b36f0a8da8596f274a0711cd5534c",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
-    "kinovi_ui.py": "e58d8f6be91624319f37e1580814d1b6891a47182b7940c97118d5151b59111d",
+    "kinovi_ui.py": "9d16bf3da35732ab6481c83f64de3c3506c9aa8d50112fcdcc0e00d9297871ad",
     "modern_ui.py": "a558986cc632bf33c036abe9ffe95355d453e89090db1447fd0f7e3848365fb2",
     "optimization.py": "75e142be53d515a33f5c5cd60e4b9938125400d883ef3d1e0aa864c07d684a3d",
-    "picker.py": "173377f8b6929e24d1fb81fc76f4148898e9f87f964c0f732f60270b38d32ea5",
+    "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "69fab1f947f785b50020c4b9fd5b6efe40a3aff5af138f0897bf1d73ec62ffcd",
+    "studio.py": "4b343bfd2034f1cd346820789558d406b1aa8155a492695469f28cc59671e5e7",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "0198cafece40625883f50a6f4b055d25de137161f67e9dd4c2678dfde6abd629",
+    "studio_updates.py": "c5d02838dae0df5a939b1b6d5f5be6d8dbd9d8926f82621ceaada7539b91e237",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "cbbf8927b3a73bd4076c4bc49a522d3c165746f9b7b59390c3b697d488ccef6b",
+    "workbench.py": "dbc01cf1e9e8c9bdb365e71869b7cd81d649af4520df6298c27b650afa6fb372",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
     "format": 1,
-    "version": "0.10.12",
+    "version": "0.10.14",
     "files": {
       "Images/01-MartLLM-workspace.png": {
         "size": 309542,
@@ -198,8 +198,8 @@
         "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
       },
       "User-Guide.html": {
-        "size": 40726,
-        "sha256": "fed46a1d29f89ed5e8f3cb07c95d62fbae9f6712022beb726bf774e43ce20c4f"
+        "size": 41326,
+        "sha256": "3311ae9555660ee17500b71a9a542231d1fca6ca11c9b242a26faf45e28c3f0d"
       },
       "User-Manual.pdf": {
         "size": 5567787,

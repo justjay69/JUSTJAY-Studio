@@ -1,8 +1,14 @@
 # JUSTJAY Studio
 
-**v0.10.13 Alpha · AI Creative Workspace for Windows**
+**v0.10.14 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## Check model inputs in v0.10.14
+
+Open Choose a model and click Image refs to sort. For a draft with three images, choose Filters → 3+ image refs. This shows models with a published limit of at least three. Clear the filter to see unchecked models. Choose Check model inputs for one model or Load missing details for the filtered list. These lookups send no prompts or media. Yes means the input exists but the maximum is unspecified. No means Studio found no ordinary image input. Unknown means support is unconfirmed. For video, check the side panel for video and audio references, frame slots and duration. Limits can depend on the mode. Validate your combination before generating.
+
+MartLLM and Kinovi show image limits under the selected model and warn when your draft exceeds a known limit. Your references stay attached when you switch models.
 
 ## Trim playback in v0.10.13
 
@@ -274,7 +280,7 @@ Close Studio and back up your installation. Extract the updated application file
 1. Choose MartLLM, Vivix AI, Kinovi AI or Dreamina Direct. For Dreamina, follow the Dreamina Direct setup above and skip the API key step.
 2. For MartLLM, Vivix AI and Kinovi AI, choose **Studio → API key** to connect the selected provider. Open **Choose a model** to check rates. Use **Refresh models** at the bottom of that window to reload the selected catalog early.
 
-   Studio caches catalogs and model settings locally for seven days. The next use after expiry triggers a background refresh. Opening and sorting the list use saved durations. Kinovi and MartLLM keep known maximum durations across catalog refreshes and updates. Connecting a provider or loading a full catalog checks missing durations in the background. You can close the picker and keep using Studio. A dash means no limit is known. Use **Load missing durations** to retry outstanding lookups for filtered videos. Kinovi public rates and MartLLM list prices update in the background when you open the picker. MartLLM supplies prices with the catalog, so only pricing changes are applied between full refreshes. Dreamina uses live quotes and Vivix uses configured rates. Always validate the price before generating.
+   Studio caches catalogs and model settings locally for seven days. The next use after expiry triggers a background refresh. Opening and sorting the list use saved durations. Kinovi and MartLLM keep known maximum durations across catalog refreshes and updates. Connecting a provider or loading a full catalog checks missing durations in the background. You can close the picker and keep using Studio. A dash means no limit is known. Use **Load missing details** for the filtered list. Kinovi public rates and MartLLM list prices update in the background when you open the picker. MartLLM supplies prices with the catalog, so only pricing changes are applied between full refreshes. Dreamina uses live quotes and Vivix uses configured rates. Always validate the price before generating.
 3. Choose a model, enter a prompt and attach any supported references.
 4. Configure the available model settings, such as duration, resolution, aspect ratio or audio.
 5. Review pricing and validate live costs where supported. Confirm the paid generation.
@@ -301,7 +307,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.12 guide includes 41 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.14 guide includes 41 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 

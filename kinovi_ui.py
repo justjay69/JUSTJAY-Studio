@@ -132,9 +132,7 @@ class KinoviUI:
                 button.clicked.connect(dialog.exec);self.form.addRow('Optional',button)
             if not main and not extra:
                 label=QLabel('Provider defaults');label.setToolTip('No editable creative settings in this model contract.');self.form.addRow('Settings',label)
-            from picker import prices
-            shown=prices(self,'kinovi',m,None)[0]
-            self.info.setText(f'Kinovi · {m["type"].title()} · {shown} · Validate live credits for your settings')
+            self.show_input_limits()
             if self.pending_restore and self.pending_restore.get('provider')=='kinovi' and self.pending_restore.get('model')==mid:
                 pending=self.pending_restore;self.pending_restore=None;self.restore_values(pending.get('settings',{}))
             self.invalidate()

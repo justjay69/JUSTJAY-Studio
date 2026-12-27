@@ -228,7 +228,9 @@ def build_payload(model,schema,prompt,values,refs,validate=True):
             body[arr]=[{'url':id,'role':'reference'} if spec.get('items',{}).get('type')=='object' or (kind=='Image' and spec.get('items',{}).get('type')!='string') else id for _,id in items]
         elif field in props and field not in body and not frames and len(items)==1:body[field]=items[0][1]
         elif kind=='Image' and not frames and 'image' in props and len(items)==1:body['image']=items[0][1]
-        else:raise ValueError(f'{kind} references not advertised by this model schema')
+        elif field in props and not frames and len(items)>1:
+            raise ValueError(f'This model accepts one {kind.lower()} reference. You attached {len(items)}.')
+        else:raise ValueError(f'This model cannot use the selected {kind.lower()} references with these settings.')
     if validate and schema.get('type')=='object':
         # Provider schema may omit universal envelope fields.
         check={k:v for k,v in body.items() if k in props}
@@ -461,7 +463,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.13 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.14 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
@@ -1236,6 +1238,8 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                                     else client.call('get_model_params',modelId=mid))
                             if stop.is_set():break
                             store.save_detail(mid,detail,stamp,row)
+                            if not stop.is_set() and store.stamp==stamp:
+                                store.details[mid]=detail
                             failures=0
                         except Exception:
                             failures+=1
@@ -1325,7 +1329,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                 if code=='mart':
                     self.current['pricing']=row['pricing']
                     self.info.setToolTip(pricing_text(self.current))
-                    self.info.setText(picker.prices(self,'mart',self.current,rate)[0]+'    ·    Audio: '+str(audio_cap(self.current))+'    ·    Click model for rates')
+                    self.show_input_limits()
                 else:self.current=row
                 self.update_price()
         self.task(work,done,kind=code+'_picker')
@@ -1462,8 +1466,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if 'pricing' in row:self.current['pricing']=row['pricing']
             self.picker_sync()
             self.info.setToolTip(pricing_text(self.current))
-            summary=picker.prices(self,'mart',self.current,rate)[0]
-            self.info.setText(summary+'    ·    Audio: '+str(audio_cap(self.current))+'    ·    Click model for rates')
+            self.show_input_limits()
             self.form.clear()
             self.fields={}
             size_pair=mart_size_pair(self.schema)
@@ -2258,6 +2261,27 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                     self.reference_media_icon(item,Path(key[0]),key[3])
         while len(self.reference_preview_cache)>128:self.reference_preview_cache.pop(next(iter(self.reference_preview_cache)))
         if not self.reference_preview_pending:self.reference_preview_timer.stop()
+    def show_input_limits(self):
+        if not self.current or not self.schema or self.provider not in ('mart','kinovi'):return
+        video=model_type(self.current)=='Video'
+        detail={'parameters' if self.provider=='mart' else 'jsonSchema':self.schema}
+        try:
+            maximum,short,description=picker.reference_info(self.provider,self.current,detail,video)
+        except (KeyError,ValueError,TypeError,AttributeError):
+            maximum,short,description=None,'Unknown','Reference support unknown'
+        count=sum(k=='Image' and role not in ('First frame','Last frame') for k,role,_ in self.refs)
+        summary=picker.prices(self,self.provider,self.current,rate)[0]
+        if maximum is not None and maximum>=0 and count>maximum:
+            reason=f'max {maximum}' if maximum else 'no image references'
+            text=f'⚠ {count} image refs attached · {reason}. Change model or remove references.'
+        else:
+            text='Image refs · '+short
+            if count:text+=f' ({count} attached)'
+        if video and self.provider=='mart':text+='    ·    Audio: '+str(audio_cap(self.current))
+        if self.provider=='kinovi':text+='    ·    Validate live credits'
+        self.info.setText(summary+'    ·    '+text)
+        self.info.setToolTip(description+('\n\n'+pricing_text(self.current) if self.provider=='mart' else ''))
+
     def render_refs(self):
         if getattr(self,"take_reference",None) and self.take_reference not in self.refs:self.end_takes()
         self.list.clear();counts={};entries=[]
@@ -2283,6 +2307,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             self.list.show()
         self.sync_reference_actions()
         if self.provider=='dreamina':self.dm_fields()
+        else:self.show_input_limits()
 
     def selected_reference(self):
         rows=self.list.selectedIndexes()
@@ -2806,6 +2831,13 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         if self.provider=="kinovi":return self.kinovi_get_quote()
         if self.provider=="vivix":return
         if not self.current or not self.schema:return self.note('Select a model with a published parameter schema first.')
+        if self.refs and not any(k=='Video' for k,_,_ in self.refs):
+            try:
+                build_payload(self.current['id'],self.schema,'',self.values(),
+                              [(k,r,'file_placeholder') for k,r,_ in self.refs],validate=False)
+            except ValueError as exc:
+                QMessageBox.warning(self,'Check model inputs',str(exc)+'\nChoose a compatible model or adjust the references.')
+                return
         if self.cameos.active() and not self.cameos.review(self,True):return
         model=self.current['id'];schema=self.schema;prompt=self.cameos.compile();values=self.values();refs=list(self.refs);budget=self.budget_value();auto=self.spend_mode.currentData()=='auto';a=API(self.key);ep=self.endpoint()
         if auto:
