@@ -1,15 +1,17 @@
 # JUSTJAY Studio
 
-**v0.10.15 Alpha · AI Creative Workspace for Windows**
+**v0.10.16 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
-## Downloads in v0.10.15
+## Downloads in v0.10.16
 
 1. Open **Downloads** next to Media library. Choose **Connect API key**, [get a Video Download API key](https://video-download-api.com/get-api-key) and save it here. Studio keeps this separate key in Windows Credential Manager. Use **Key saved** to replace or remove it.
 2. Paste a single public video link you have permission to download. Choose **Video** for MP4, MOV or WebM, or **Audio** for MP3, M4A, WebM audio, AAC, FLAC, Opus, OGG, Vorbis or WAV. Source quality and availability vary.
 3. Review the format and confirm **Download**. The service receives the URL and can charge your download account when the file is ready. Studio leaves extended-duration billing off. See the [provider documentation](https://video-download-api.com/api/docs).
 4. Preview the result, choose **Open in Studio** or **Add to Media Library**. Files save under Downloads in your output folder. **Open folder** also works for formats your Windows player cannot preview.
+
+Studio detects the platform when you paste a link. YouTube Shorts work like individual YouTube videos. For TikTok, paste a full public video URL and choose 720p MP4 or MP3. For a public Instagram Reel, MP3 uses one 720p video request and converts the file locally with FFmpeg. Studio removes the temporary video. Facebook support is experimental. Other public links are passed to the provider without a guarantee of support.
 
 Closing the Downloads window keeps the transfer running while Studio is open. **Stop waiting** stops local work only. **Resume job** checks the same request and restarts any partial file transfer. It is available during this Studio session while the provider link remains valid. **New link** discards the job handle. If a request times out before you receive a job ID, check your provider dashboard before starting another billable request.
 
@@ -316,7 +318,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.15 guide includes 42 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.16 guide includes 42 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 

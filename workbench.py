@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.15 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.16 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -1781,7 +1781,11 @@ class Downloads(QDialog):
         self.account=button(head,'API key',self.setup_key)
         try:self.key=keyring.get_password(self.service,'api') or ''
         except Exception:self.key=''
-        label(left,'Video URL')
+        source_row=row(left)
+        label(source_row,'Video URL')
+        source_row.addStretch()
+        self.platform_label=label(source_row,'','font-weight:600;color:#93e9d9')
+        self.platform=''
         self.source=QLineEdit()
         self.source.setPlaceholderText('Paste a public video link')
         self.source.setClearButtonEnabled(True)
@@ -1800,6 +1804,7 @@ class Downloads(QDialog):
         self.kind.currentIndexChanged.connect(self.formats)
         self.hint=label(left,'',muted)
         self.hint.setWordWrap(True)
+        self.source.textChanged.connect(self.detect_source)
         self.quality.currentIndexChanged.connect(self.limit)
         self.formats()
         left.addStretch()
@@ -1819,7 +1824,7 @@ class Downloads(QDialog):
         top.addStretch()
         button(top,'Open folder',self.open_folder)
         self.stack=QStackedWidget()
-        empty=QLabel('Your download will appear here')
+        empty=self.placeholder=QLabel('Your download will appear here')
         empty.setAlignment(Qt.AlignCenter)
         empty.setStyleSheet('background:#0c0e18;color:#a4abc8;border-radius:9px')
         self.stack.addWidget(empty)
@@ -1852,16 +1857,37 @@ class Downloads(QDialog):
         for b in self.findChildren(QPushButton):b.setAutoDefault(False)
         self.sync()
 
+    def detect_source(self,text):
+        from export_media import source_platform
+        platform=source_platform(text)
+        if platform==self.platform:return
+        self.platform=platform
+        self.platform_label.setText('Facebook · Experimental' if platform=='Facebook' else platform)
+        self.formats()
+
     def formats(self):
-        from export_media import VIDEO_FORMATS,AUDIO_FORMATS
+        from export_media import format_choices
         audio=self.kind.currentText()=='Audio'
+        old=self.quality.currentData()
+        choices=format_choices(self.platform,audio)
         self.quality.clear()
-        for name,value in (AUDIO_FORMATS if audio else VIDEO_FORMATS).items():self.quality.addItem(name,value)
-        self.quality.setCurrentIndex(self.quality.findData('mp3' if audio else '720'))
+        for name,value in choices.items():self.quality.addItem(name,value)
+        selected=old if old in choices.values() else ('mp3' if audio else '720')
+        self.quality.setCurrentIndex(self.quality.findData(selected))
+        self.limit()
 
     def limit(self):
-        minutes=30 if self.quality.currentData() in ('mp44k','mp48k','4k','8k') else 180
-        self.hint.setText(f'Up to {minutes} minutes · Quality depends on the source. Only download videos you have permission to use.')
+        if self.platform=='Instagram':
+            hint=('Public Reel · Studio downloads a 720p MP4 and extracts MP3 locally.'
+                  if self.kind.currentText()=='Audio' else 'Paste a full public Reel link for 720p MP4.')
+        elif self.platform=='TikTok':
+            hint='Use a public TikTok video link with the creator name and video ID.'
+        elif self.platform=='Facebook':
+            hint='Public links only. Facebook support is unconfirmed. A successful job may be charged.'
+        else:
+            minutes=30 if self.quality.currentData() in ('mp44k','mp48k','4k','8k') else 180
+            hint=f'Up to {minutes} minutes · Quality depends on the source.'
+        self.hint.setText(hint+' Only download videos you have permission to use.')
 
     def sync(self):
         busy=self.stop is not None
@@ -1935,13 +1961,19 @@ class Downloads(QDialog):
         except OSError:return self.status.setText('Cannot write to your output folder.')
         fmt=self.quality.currentData()
         if not self.resume:
-            message=(f'Send this URL to Video Download API for {self.quality.currentText()}?\n\n'
+            output=self.quality.currentText()
+            if self.platform=='Instagram' and fmt=='mp3':output='720p MP4 with local MP3 extraction'
+            if self.platform=='Facebook':output+=' (experimental Facebook support)'
+            message=(f'Send this URL to Video Download API for {output}?\n\n'
                      'Your download account may be charged when the file is ready, even if you stop waiting.\n\n'
                      f'Save to {folder}')
             if QMessageBox.question(self,'Confirm download',message,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         self.player.stop()
         self.player.setSource(QUrl())
+        self.placeholder.setText('Your download will appear here')
         self.stack.setCurrentIndex(0)
+        self.clock.setText('0:00')
+        self.seek.setRange(0,0)
         self.path=None
         self.stop=Event()
         self.update_progress(-1,'Connecting…')
@@ -1962,10 +1994,8 @@ class Downloads(QDialog):
         if self.path:
             self.kind_saved=self.kind.currentText()
             self.audio_card.setText('♫   '+self.quality.currentText())
-            self.stack.setCurrentIndex(2 if self.kind.currentText()=='Audio' else 1)
-            self.player.setSource(QUrl.fromLocalFile(str(self.path.resolve())))
-            self.player.play()
-            self.player.pause()
+            self.placeholder.setText('Video ready · Press Play')
+            self.stack.setCurrentIndex(2 if self.kind_saved=='Audio' else 0)
             self.w.note('File saved in Downloads.')
         elif not self.isVisible():self.w.note('Open Downloads to check the download.')
 
@@ -1982,7 +2012,12 @@ class Downloads(QDialog):
 
     def toggle(self):
         if self.player.isPlaying():self.player.pause()
-        else:self.player.play()
+        else:
+            if not self.path.is_file():return self.status.setText('File moved or deleted.')
+            if self.player.source().isEmpty():
+                if self.kind_saved=='Video':self.stack.setCurrentIndex(1)
+                self.player.setSource(QUrl.fromLocalFile(str(self.path.resolve())))
+            self.player.play()
 
     def hideEvent(self,event):
         self.player.pause()

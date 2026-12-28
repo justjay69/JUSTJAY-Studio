@@ -44,6 +44,27 @@ AUDIO_FORMATS = {'MP3':'mp3','M4A':'m4a','WebM audio':'webm','AAC':'aac','FLAC':
                  'Opus':'opus','OGG':'ogg','Vorbis':'vorbis','WAV':'wav'}
 
 
+CLASSIC_API = 'https://p.savenow.to/ajax/download.php'
+SOCIAL = ('TikTok','Instagram','Facebook')
+
+
+def source_platform(source):
+    try:host=(urlsplit(source.strip()).hostname or '').lower().rstrip('.')
+    except ValueError:return ''
+    for name,domains in [('YouTube',('youtube.com','youtu.be','youtube-nocookie.com')),
+                         ('TikTok',('tiktok.com',)),('Instagram',('instagram.com','instagr.am')),
+                         ('Facebook',('facebook.com','fb.watch','fb.com','fb.me'))]:
+        if any(host==domain or host.endswith('.'+domain) for domain in domains):
+            return name
+    return ''
+
+
+def format_choices(platform,audio):
+    if platform in SOCIAL:
+        return {'MP3':'mp3'} if audio else {'MP4 · 720p':'720'}
+    return AUDIO_FORMATS if audio else VIDEO_FORMATS
+
+
 def download_extension(fmt):
     if fmt in AUDIO_FORMATS.values():return 'ogg' if fmt=='vorbis' else fmt
     if fmt.startswith('MOV'):return 'mov'
@@ -142,19 +163,38 @@ def save_download(session,url,folder,name,fmt,stop,report):
         temp.unlink(missing_ok=True)
 
 
+def extract_mp3(video,folder,stop,report):
+    import continuation,subprocess
+    report(-1,'Extracting MP3 locally…')
+    target=folder/video.with_suffix('.mp3').name
+    try:
+        continuation.run(['-protocol_whitelist','file','-f','mov','-i',str(video),
+                          '-map','0:a:0','-vn','-map_metadata','-1','-c:a','libmp3lame',
+                          '-q:a','2','-f','mp3',str(video.with_suffix('.mp3'))])
+    except (subprocess.SubprocessError,OSError,RuntimeError):
+        raise DownloadError('MP3 extraction failed. The clip may have no audio or FFmpeg may be unavailable.') from None
+    if stop.is_set():raise DownloadError('Stopped locally.')
+    video.with_suffix('.mp3').replace(target)
+    return target
+
+
 def download_media(source,fmt,key,folder,resume,stop,report):
     """Return (local path, progress URL for retry, safe status). No automatic resubmission."""
     try:
-        if fmt not in VIDEO_FORMATS.values() and fmt not in AUDIO_FORMATS.values():
+        platform=source_platform(source)
+        if fmt not in format_choices(platform,fmt in AUDIO_FORMATS.values()).values():
             raise DownloadError('Choose a supported format.')
         if stop.is_set():raise DownloadError('Stopped locally.')
+        local_audio=platform=='Instagram' and fmt=='mp3'
+        request_fmt='720' if local_audio else fmt
+        endpoint=CLASSIC_API if platform in ('TikTok','Instagram') else DOWNLOAD_API
         with requests.Session() as session:
             session.trust_env=False
             if not resume:
                 check_link(source)
                 if not key:raise DownloadError('Choose a quality and enter your API key.')
                 report(-1,'Requesting download…')
-                data=read_job(session,DOWNLOAD_API,dict(url=source,format=fmt,apikey=key))
+                data=read_job(session,endpoint,dict(url=source,format=request_fmt,apikey=key))
                 if data.get('success') in (False,0) or not (data.get('progress_url') or data.get('id')):
                     raise DownloadError(service_error(data,200))
                 resume=data.get('progress_url') or 'https://p.savenow.to/ajax/progress.php?'+urlencode({'id':data['id']})
@@ -172,7 +212,14 @@ def download_media(source,fmt,key,folder,resume,stop,report):
                     if data.get('success') not in (1,True) or not data.get('download_url'):
                         resume=None
                         raise DownloadError(service_error(data,200))
-                    path=save_download(session,data['download_url'],folder,data.get('title') or 'Download',fmt,stop,report)
+                    name=data.get('title') or 'Download'
+                    if local_audio:
+                        folder.mkdir(parents=True,exist_ok=True)
+                        with tempfile.TemporaryDirectory(dir=folder,prefix='.reel-') as tmp:
+                            clip=save_download(session,data['download_url'],Path(tmp),name,request_fmt,stop,report)
+                            path=extract_mp3(clip,folder,stop,report)
+                    else:
+                        path=save_download(session,data['download_url'],folder,name,fmt,stop,report)
                     return path,None,'Saved · '+path.name
                 report(progress//10,f'Preparing file · {progress/10:g}%')
                 if time.monotonic()>deadline:raise DownloadError('Still preparing. Resume this job later.')

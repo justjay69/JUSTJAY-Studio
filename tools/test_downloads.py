@@ -29,10 +29,10 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     mock=stack.enter_context
     mock(patch.object(api.socket,'getaddrinfo',return_value=[(0,0,0,0,('8.8.8.8',443))]))
     http=mock(patch.object(requests.Session,'request'))
-    def transfer(fmt,replies,resume=None):
+    def transfer(fmt,replies,resume=None,link=source):
         http.reset_mock()
         http.side_effect=replies
-        return api.download_media(source,fmt,secret,root,resume,Mock(is_set=lambda:False),lambda *a:None)
+        return api.download_media(link,fmt,secret,root,resume,Mock(is_set=lambda:False),lambda *a:None)
     def sample(ext):
         p=root/('sample.'+ext)
         if not p.exists():
@@ -73,6 +73,32 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
         assert not path and secret not in msg and not list(root.glob('*.part'))
     with patch.object(api.socket,'getaddrinfo',return_value=[(0,0,0,0,('127.0.0.1',443))]):
         assert not transfer('720',[response(job)])[0] and http.call_count==1
+    tiktok='https://www.tiktok.com/@example/video/1234'
+    reel='https://www.instagram.com/reel/example/'
+    facebook='https://fb.watch/example/'
+    assert api.source_platform('https://instagram.com.example.org/')==''
+    assert api.source_platform('https://example.org/?url=https://tiktok.com')==''
+    assert api.source_platform('https://vm.tiktok.com/example')=='TikTok'
+    assert api.source_platform('https://youtube.com/shorts/example')=='YouTube'
+    assert api.source_platform('https://www.facebook.com/reel/123')=='Facebook'
+    for link,fmt,body in [(tiktok,'mp3',mp3),(tiktok,'720',video),(reel,'720',video),(facebook,'720',video)]:
+        path,_,msg=transfer(fmt,[response({'id':'123'}),response(ready),response(body)],link=link)
+        assert path and path.read_bytes()==body,msg
+        first=http.call_args_list[0]
+        assert first.args[1]==(api.DOWNLOAD_API if link==facebook else api.CLASSIC_API)
+        assert first.kwargs['params']['format']==fmt
+        assert http.call_args_list[1].args[1]==poll
+    assert not transfer('1080',[],link=tiktok)[0] and not http.called
+    mixed=root/'mixed.mp4'
+    continuation.run(['-i',str(root/'sample.mp4'),'-i',str(root/'sample.mp3'),
+                      '-c:v','copy','-c:a','aac',str(mixed)])
+    before=set(root.iterdir())
+    path,_,msg=transfer('mp3',[response(job),response(ready),response(mixed.read_bytes())],link=reel)
+    assert path and path.suffix=='.mp3' and continuation.probe(path)[1:]==(False,True),msg
+    assert http.call_args_list[0].kwargs['params']['format']=='720' and http.call_count==3
+    assert set(root.iterdir())-before=={path}
+    path,_,msg=transfer('mp3',[response(ready),response(video)],poll,link=reel)
+    assert not path and 'extraction failed' in msg and not list(root.glob('.reel-*'))
     for env in ('MARTLLM_API_KEY','VIVIX_API_KEY','KINOVI_API_KEY'):
         mock(patch.dict(os.environ,{env:''}))
     mock(patch.object(studio,'ROOT',root))
@@ -84,17 +110,30 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     mock(patch.object(studio.Window,'refresh_balance'))
     question=mock(patch.object(QMessageBox,'question',return_value=QMessageBox.No))
     w=studio.Window()
+    # Headless CI has no sound device. Let the playback clock run without an audio sink.
+    w.player.setAudioOutput(None)
     w.show()
     w.prompt.setPlainText('Keep this draft')
     next(b for b in w.findChildren(QPushButton) if b.text()=='Downloads').click()
     d=w.downloads
+    d.player.setAudioOutput(None)
     QTest.qWait(100)
     assert d.submit.text()=='Connect API key' and d.quality.currentData()=='720'
     d.key=secret
     d.sync()
     d.kind.setCurrentText('Audio')
     assert d.quality.currentData()=='mp3'
+    d.source.setText(reel)
+    assert d.quality.count()==1 and 'locally' in d.hint.text()
+    d.source.setText(facebook)
+    assert 'Experimental' in d.platform_label.text()
+    d.source.setText(tiktok)
+    d.kind.setCurrentText('Video')
+    assert d.quality.count()==1 and d.quality.currentData()=='720'
     d.source.setText(source)
+    assert d.quality.count()==16
+    d.kind.setCurrentText('Audio')
+    assert d.quality.count()==9
     http.reset_mock()
     d.submit.click()
     assert not http.called
@@ -116,7 +155,9 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     for _ in range(400):
         QTest.qWait(10)
         if not w.jobs:break
-    assert d.path.suffix=='.mp4' and d.stack.currentIndex()==1
+    assert d.path.suffix=='.mp4' and d.player.source().isEmpty() and d.play.isEnabled()
+    d.play.click()
+    assert d.player.source().toLocalFile()==str(d.path.resolve())
     QTest.qWait(200)
     d.archive.click()
     assert w.library.items[-1]['kind']=='Video'
