@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.18 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.19 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -1751,7 +1751,7 @@ class Downloads(QDialog):
         import keyring
         self.w=w
         self.path=self.resume=self.stop=None
-        self.setWindowTitle('JUSTJAY Studio   /   Downloads')
+        self.setWindowTitle('JUSTJAY Studio   /   Downloader')
         self.resize(940,530)
         self.setStyleSheet("""
             QFrame#downloadCard {background:#181c2d;border:1px solid #343953;border-radius:14px}
@@ -2088,7 +2088,7 @@ class Downloads(QDialog):
             self.placeholder.setText('Video ready · Press Play')
             self.stack.setCurrentIndex(2 if self.kind_saved=='Audio' else 0)
             self.w.note('File saved in Downloads.')
-        elif not self.isVisible():self.w.note('Open Downloads to check the download.')
+        elif not self.isVisible():self.w.note('Open Downloader to check the download.')
 
     def forget(self):
         if QMessageBox.question(self,'Leave job','Forget this job? It may still finish and incur a charge.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return

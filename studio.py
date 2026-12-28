@@ -463,7 +463,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.18 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.19 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
@@ -639,7 +639,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         stories.setStyleSheet('background:#533798;color:white;font-weight:bold')
         stories.clicked.connect(lambda:open_story(self))
         top.insertWidget(1,stories)
-        downloads=QPushButton("Downloads")
+        downloads=QPushButton("Downloader")
         downloads.clicked.connect(lambda:workbench.open_downloads(self))
         top.insertWidget(3,downloads)
         # Explicit non-text cursors; keep native splitter and text-edit cursors.

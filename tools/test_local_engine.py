@@ -8,7 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import export_media as engine,continuation
 
 if len(sys.argv)>1:engine.LOCAL_ROOT=Path(sys.argv[1]).resolve()
-if not engine.local_command():raise SystemExit('Install yt-dlp from Downloads first.')
+if not engine.local_command():raise SystemExit('Install yt-dlp from Downloader first.')
 stop=Event()
 def report(*args):pass
 with tempfile.TemporaryDirectory() as tmp:

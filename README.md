@@ -1,16 +1,16 @@
 # JUSTJAY Studio
 
-**v0.10.18 Alpha · AI Creative Workspace for Windows**
+**v0.10.19 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
 ## Preview sizing in v0.10.18
 
-Portrait and landscape videos fit inside Output preview and Downloads. The player keeps the full frame visible as you switch clips or resize the workspace. Use Full screen for a larger view.
+Portrait and landscape videos fit inside Output preview and Downloader. The player keeps the full frame visible as you switch clips or resize the workspace. Use Full screen for a larger view.
 
-## Downloads in v0.10.17
+## Downloader
 
-Open **Downloads** next to Media library. Paste one public post you have permission to download. Choose a video or audio format and press **Download**. The result saves under Downloads in your output folder. Press Play to preview it, add a copy to Media Library or open it in Studio.
+Open **Downloader** next to Media library. Paste one public post you have permission to download. Choose a video or audio format and press **Download**. The result saves under Downloads in your output folder. Press Play to preview it, add a copy to Media Library or open it in Studio.
 
 - **Auto** tries local processing first. If that fails, **Try API** opens paid settings. Review the format and confirm before Studio sends the link to the service.
 - **Local** only uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) and FFmpeg. No download API key is needed. Studio asks before installing yt-dlp and its dependencies from PyPI in its private `.download-tools` folder. Choose **Update yt-dlp** if a website changes.
@@ -24,7 +24,7 @@ Open **Downloads** next to Media library. Paste one public post you have permiss
 
 YouTube Shorts work like individual videos. For TikTok choose 720p MP4 or MP3. For a public Instagram Reel, MP3 uses one 720p video request and local audio extraction. Facebook API support is experimental. Other public links are passed to the provider without a guarantee of support. See the [API documentation](https://video-download-api.com/api/docs).
 
-Closing Downloads keeps work running while Studio is open. **Stop waiting** stops local work only. **Resume job** checks the same API request and restarts any partial transfer during this session while the provider link is valid. **New link** discards the job handle. If a request times out before you receive a job ID, check your provider dashboard before starting another billable request.
+Closing Downloader keeps work running while Studio is open. **Stop waiting** stops local work only. **Resume job** checks the same API request and restarts any partial transfer during this session while the provider link is valid. **New link** discards the job handle. If a request times out before you receive a job ID, check your provider dashboard before starting another billable request.
 
 ## Check model inputs in v0.10.14
 
@@ -329,7 +329,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.17 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.19 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 

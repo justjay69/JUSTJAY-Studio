@@ -1,4 +1,4 @@
-"""Offline Downloads checks using generated media and mocked HTTP only."""
+"""Offline Downloader checks using generated media and mocked HTTP only."""
 from pathlib import Path
 from contextlib import ExitStack
 from unittest.mock import patch,Mock
@@ -114,8 +114,9 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     w.player.setAudioOutput(None)
     w.show()
     w.prompt.setPlainText('Keep this draft')
-    next(b for b in w.findChildren(QPushButton) if b.text()=='Downloads').click()
+    next(b for b in w.findChildren(QPushButton) if b.text()=='Downloader').click()
     d=w.downloads
+    assert d.windowTitle().endswith('Downloader')
     d.player.setAudioOutput(None)
     QTest.qWait(100)
     assert d.engine.currentData()=='auto' and d.quality.currentData()=='best'
