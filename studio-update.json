@@ -1,13 +1,13 @@
 {
   "format": 1,
-  "version": "0.10.16",
-  "notes": "Downloads detects TikTok, Instagram, Facebook and YouTube links. Instagram MP3 uses local conversion. Facebook is experimental. Press Play to preview.",
+  "version": "0.10.17",
+  "notes": "Downloads now offers Auto, Local (yt-dlp) and API. Check available formats and save video or audio locally. Installation and paid fallback require confirmation. Includes TikTok and Instagram API improvements.",
   "files": {
     "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "c3be6c478965bbab38c9603f6037d5c6fec97da8ccfdcffebe3e60515884dbd0",
-    "export_media.py": "8bca2f7165861d403f59244d4610feffdb5c15edd9e8b5595f7d2fe61661483f",
+    "export_media.py": "8d1ad15f29839a190eb98f5f9400d74f2303193629a633d8518ca392e9c2f737",
     "kinovi.py": "c1a480c0c4279165e4b6dc9694a31d151e3b36f0a8da8596f274a0711cd5534c",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
     "kinovi_ui.py": "9d16bf3da35732ab6481c83f64de3c3506c9aa8d50112fcdcc0e00d9297871ad",
@@ -16,18 +16,18 @@
     "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "e4f1c4d2945ac8d863e952ffaaa6c5de59aa7028d9ab7ab4adf581cc0436019d",
+    "studio.py": "93cdea9803c99ae8d6b05b6995f8071f52d1cea0501e6a9722f2118cf5c112f0",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "bac2d7e8c9d181075f5856444f813116eb7bf2aaa8c192527e86bb343b4dc3ac",
+    "studio_updates.py": "d39e770006d1c2d659fe8654ed7bd807da562cb3008d4f0ab62ee37e85c98182",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "97c170a90aea2e3bb2cfdd1868471ba1b41b14f84032c6b497fd49594a010b4a",
+    "workbench.py": "db98a4dc49099dd9e51938a942dfad81cec518c50be36e1dd023784452f2e69b",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
     "format": 1,
-    "version": "0.10.16",
+    "version": "0.10.17",
     "files": {
       "Images/01-MartLLM-workspace.png": {
         "size": 309542,
@@ -197,13 +197,17 @@
         "size": 36409,
         "sha256": "b51e9ded08765a0e552a3beffc67c023cb5e4a67c6999989c53de97e730cf46f"
       },
+      "Images/43-Local-downloads.png": {
+        "size": 40535,
+        "sha256": "575814279c6de309fee9573a293a4129f2e7e9fbd18de278c4cae3a31c910d4d"
+      },
       "Quick-Start.pdf": {
         "size": 686846,
         "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
       },
       "User-Guide.html": {
-        "size": 43477,
-        "sha256": "9cf2c1a4acac278ef48e63263baf949aa8b759efa6404824029a1cfe1218303c"
+        "size": 44431,
+        "sha256": "ce77258aae7e7baf5a2c72967ea07c0acb4820b2a44298e517331f844b3b48c2"
       },
       "User-Manual.pdf": {
         "size": 5567787,

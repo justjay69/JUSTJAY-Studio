@@ -53,7 +53,10 @@ def source_platform(source):
     except ValueError:return ''
     for name,domains in [('YouTube',('youtube.com','youtu.be','youtube-nocookie.com')),
                          ('TikTok',('tiktok.com',)),('Instagram',('instagram.com','instagr.am')),
-                         ('Facebook',('facebook.com','fb.watch','fb.com','fb.me'))]:
+                         ('Facebook',('facebook.com','fb.watch','fb.com','fb.me')),
+                         ('Reddit',('reddit.com','redd.it')),('Vimeo',('vimeo.com',)),
+                         ('X',('x.com','twitter.com')),('SoundCloud',('soundcloud.com',)),
+                         ('Dailymotion',('dailymotion.com','dai.ly'))]:
         if any(host==domain or host.endswith('.'+domain) for domain in domains):
             return name
     return ''
@@ -231,3 +234,168 @@ def download_media(source,fmt,key,folder,resume,stop,report):
     except OSError:message='Could not save the file. Check disk space and folder permissions.'
     except Exception:message='Unexpected provider response or media error. Check your dashboard before submitting again.'
     return None,resume,message
+
+
+# Local engine runs outside Studio's Python process. Never pass provider keys to it.
+import json, subprocess, sys, threading
+LOCAL_ROOT = Path(__file__).resolve().parent/'.download-tools'/sys.implementation.cache_tag
+LOCAL_AUDIO = {'MP3':'mp3','M4A':'m4a','WAV':'wav','FLAC':'flac'}
+LOCAL_HEIGHTS = (360,480,720,1080,1440,2160,4320)
+
+
+def local_choices(audio,available=None):
+    if audio:return LOCAL_AUDIO
+    heights=LOCAL_HEIGHTS if available is None else available
+    return {'MP4 · Best':'best',**{f'MP4 · Up to {n}p':str(n) for n in heights}}
+
+
+def local_command(folder=None):
+    folder=folder or LOCAL_ROOT/'current'
+    if (folder/'yt_dlp'/'__main__.py').is_file():
+        # -I excludes the working directory and user PYTHONPATH.
+        return [sys.executable,'-I','-c',
+                "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module('yt_dlp',run_name='__main__')",
+                str(folder)]
+    return []
+
+
+def local_process(args,stop,timeout,cwd=None,report=None):
+    env={k:v for k,v in os.environ.items() if not k.upper().endswith(('_KEY','_TOKEN','_SECRET','_PASSWORD'))}
+    if stop.is_set():raise DownloadError('Stopped locally.')
+    flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
+    proc=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          cwd=cwd,env=env,creationflags=flags,start_new_session=os.name!='nt')
+    lines=[]
+    def read():
+        for raw in proc.stdout:
+            text=raw.decode('utf-8','replace').strip()
+            if text.startswith('PCT=') and report:
+                try:pct=int(float(text[4:].strip(' %')))
+                except (ValueError,OverflowError):continue
+                report(max(0,min(99,pct)),f'Local download · {pct}%')
+            elif len(lines)<100 and len(text)<65536:lines.append(text)
+    reader=threading.Thread(target=read,daemon=True)
+    reader.start()
+    deadline=time.monotonic()+timeout
+    try:
+        while proc.poll() is None:
+            if stop.wait(.15):raise DownloadError('Stopped locally.')
+            if time.monotonic()>deadline:raise DownloadError('Local operation timed out.')
+    finally:
+        if proc.poll() is None:
+            if os.name=='nt':
+                subprocess.run(['taskkill','/T','/F','/PID',str(proc.pid)],capture_output=True,creationflags=flags)
+            else:
+                import signal
+                try:os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError:pass
+            if proc.poll() is None:proc.kill()
+        proc.wait()
+        reader.join()
+        proc.stdout.close()
+    if stop.is_set():raise DownloadError('Stopped locally.')
+    if proc.returncode:raise DownloadError('Local processing failed.')
+    return lines
+
+
+def install_local(stop,report):
+    report(-1,'Installing the latest stable yt-dlp…')
+    root=LOCAL_ROOT
+    root.mkdir(parents=True,exist_ok=True)
+    current=root/'current'
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        stage=Path(temp)/'packages'
+        local_process([sys.executable,'-I','-m','pip','--isolated','install','--disable-pip-version-check',
+                       '--no-input','--only-binary=:all:','--target',str(stage),'yt-dlp[default]'],stop,300)
+        cmd=local_command(stage)
+        if not cmd:raise DownloadError('yt-dlp installation incomplete.')
+        version=local_process(cmd+['--ignore-config','--no-plugin-dirs','--version'],stop,30)[-1]
+        previous=Path(temp)/'previous'
+        if current.exists():current.rename(previous)
+        try:stage.rename(current)
+        except OSError:
+            if previous.exists():previous.rename(current)
+            raise
+    return version
+
+
+def local_args(source):
+    import continuation
+    check_link(source)
+    host=urlsplit(source).hostname
+    if any(not ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(host,None,type=socket.SOCK_STREAM)):
+        raise DownloadError('Only public links are supported.')
+    cmd=local_command()
+    if not cmd:raise DownloadError('Install yt-dlp first.')
+    args=cmd+['--ignore-config','--no-plugin-dirs','--no-remote-components',
+        '--no-playlist','--playlist-end','1','--no-cache-dir','--no-warnings','--no-color',
+        '--socket-timeout','20','--retries','2','--encoding','utf-8','--ffmpeg-location',continuation.ffmpeg()]
+    if shutil.which('node'):args+=['--js-runtimes','node']
+    return args
+
+
+def local_options(source,stop,report):
+    report(-1,'Checking available formats…')
+    args=local_args(source)+['--simulate','--print','%(formats.:.{height,vcodec,acodec,has_drm})j','--',source]
+    lines=local_process(args,stop,90)
+    formats=json.loads(lines[-1])
+    usable=[f for f in formats if not f.get('has_drm')]
+    heights=sorted({f['height'] for f in usable if f.get('vcodec')!='none' and type(f.get('height')) is int and f['height']>0})
+    return heights,any(f.get('acodec') not in (None,'none') for f in usable)
+
+
+def local_download(source,fmt,folder,stop,report):
+    import continuation
+    audio=fmt in LOCAL_AUDIO.values()
+    if not audio and fmt!='best' and not (fmt.isdecimal() and 0<int(fmt)<=100000):
+        raise DownloadError('Choose a local format.')
+    report(-1,'Finding media locally…')
+    args=local_args(source)
+    bound='' if fmt=='best' else f'[height<={fmt}]'
+    selector='ba/b' if audio else f'bv*{bound}+ba/b{bound}/bv{bound}'
+    folder.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder,prefix='.local-') as tmp:
+        args+=['--no-simulate','--newline','--progress','--progress-template','download:PCT=%(progress._percent_str)s',
+               '--print','before_dl:NAME=%(title)j','--print','after_move:FILE=%(filepath)j',
+               '-f',selector,'-o','input.%(ext)s','--',source]
+        lines=local_process(args,stop,7200,tmp,report)
+        files=[Path(json.loads(x[5:])) for x in lines if x.startswith('FILE=')]
+        if len(files)!=1:raise DownloadError('Choose a single public post.')
+        path=(Path(tmp)/files[0]).resolve()
+        if path.parent!=Path(tmp).resolve() or not path.is_file():raise DownloadError('Local file unavailable.')
+        name=next((json.loads(x[5:]) for x in lines if x.startswith('NAME=')),'Download')
+        ext=fmt if audio else 'mp4'
+        output=Path(tmp)/('result.'+ext)
+        report(-1,'Preparing '+ext.upper()+'…')
+        common=[continuation.ffmpeg(),'-nostdin','-v','error','-protocol_whitelist','file','-i',str(path),'-map_metadata','-1']
+        if audio:
+            opts={'mp3':['libmp3lame','-q:a','2'],'wav':['pcm_s16le'],'flac':['flac'],'m4a':['aac','-b:a','192k']}
+            local_process(common+['-map','0:a:0','-vn','-c:a',*opts[fmt],str(output)],stop,3600)
+        else:
+            streams=['-map','0:V:0','-map','0:a:0?']
+            try:local_process(common+streams+['-c','copy','-movflags','+faststart',str(output)],stop,3600)
+            except DownloadError:
+                if stop.is_set():raise
+                report(-1,'Converting to MP4…')
+                local_process(common+streams+['-y','-c:v','libx264','-preset','veryfast','-c:a','aac',str(output)],stop,7200)
+        if stop.is_set() or not output.stat().st_size:raise DownloadError('No file saved.')
+        target=folder/('DL_'+safe_name(name,72)+'_'+uuid.uuid4().hex[:12]+'.'+ext)
+        output.replace(target)
+        return target
+
+
+def run_local(action,source,fmt,folder,stop,report):
+    try:
+        if action=='install':
+            version=install_local(stop,report)
+            return version,'yt-dlp '+version+' ready.'
+        if action=='check':return local_options(source,stop,report),'Available formats checked.'
+        path=local_download(source,fmt,folder,stop,report)
+        return path,'Saved locally · '+path.name
+    except Exception:
+        if stop.is_set():return None,'Stopped locally.'
+        if action=='install':return None,'Setup failed. Check your internet connection and Studio folder permissions.'
+        hint='Check that the post is public or update yt-dlp.'
+        if source_platform(source)=='YouTube' and not (shutil.which('deno') or shutil.which('node')):
+            hint='YouTube may need Deno or a recent Node.js on PATH. Restart Studio after installation.'
+        return None,'Local request failed. '+hint

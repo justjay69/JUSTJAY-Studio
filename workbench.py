@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.16 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.17 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -1752,7 +1752,7 @@ class Downloads(QDialog):
         self.w=w
         self.path=self.resume=self.stop=None
         self.setWindowTitle('JUSTJAY Studio   /   Downloads')
-        self.resize(900,440)
+        self.resize(940,530)
         self.setStyleSheet("""
             QFrame#downloadCard {background:#181c2d;border:1px solid #343953;border-radius:14px}
             QLabel {background:transparent}
@@ -1781,6 +1781,15 @@ class Downloads(QDialog):
         self.account=button(head,'API key',self.setup_key)
         try:self.key=keyring.get_password(self.service,'api') or ''
         except Exception:self.key=''
+        self.available=None
+        self.engine=QComboBox()
+        self.engine.setAccessibleName('Download engine')
+        self.engine.addItem('Auto · Local first','auto')
+        self.engine.addItem('Local · yt-dlp','local')
+        self.engine.addItem('API · Paid service','api')
+        engine_row=row(left)
+        engine_row.addWidget(self.engine,1)
+        self.manage=button(engine_row,'Update yt-dlp',lambda:self.local('install'))
         source_row=row(left)
         label(source_row,'Video URL')
         source_row.addStretch()
@@ -1792,7 +1801,10 @@ class Downloads(QDialog):
         self.source.setMinimumHeight(40)
         self.source.setAccessibleName('Video URL')
         left.addWidget(self.source)
-        label(left,'Format')
+        format_row=row(left)
+        label(format_row,'Format')
+        format_row.addStretch()
+        self.check_formats=button(format_row,'Check formats',lambda:self.local('check'))
         formats=row(left)
         self.kind=QComboBox()
         self.kind.addItems(['Video','Audio'])
@@ -1819,6 +1831,9 @@ class Downloads(QDialog):
         self.submit=button(actions,'Download',self.start)
         self.submit.setObjectName('download')
         self.discard=button(actions,'New link',self.forget)
+        self.fallback=button(actions,'Try API…',self.offer_api)
+        self.fallback.hide()
+        self.engine.currentIndexChanged.connect(self.change_engine)
         top=row(right)
         label(top,'Result',title)
         top.addStretch()
@@ -1860,24 +1875,31 @@ class Downloads(QDialog):
     def detect_source(self,text):
         from export_media import source_platform
         platform=source_platform(text)
-        if platform==self.platform:return
+        self.available=None
+        self.fallback.hide()
+        self.status.clear()
+        self.check_formats.setEnabled(bool(text.strip()))
         self.platform=platform
-        self.platform_label.setText('Facebook · Experimental' if platform=='Facebook' else platform)
+        self.platform_label.setText('Facebook · Experimental' if platform=='Facebook' and self.engine.currentData()=='api' else platform)
         self.formats()
 
     def formats(self):
-        from export_media import format_choices
+        from export_media import format_choices,local_choices
         audio=self.kind.currentText()=='Audio'
         old=self.quality.currentData()
-        choices=format_choices(self.platform,audio)
+        api=self.engine.currentData()=='api'
+        choices=format_choices(self.platform,audio) if api else local_choices(audio,self.available)
         self.quality.clear()
         for name,value in choices.items():self.quality.addItem(name,value)
-        selected=old if old in choices.values() else ('mp3' if audio else '720')
+        selected=old if old in choices.values() else ('mp3' if audio else '720' if api else 'best')
         self.quality.setCurrentIndex(self.quality.findData(selected))
         self.limit()
 
     def limit(self):
-        if self.platform=='Instagram':
+        if self.engine.currentData()!='api':
+            hint=('Local first. A paid API request always needs confirmation.' if self.engine.currentData()=='auto'
+                  else 'Local only. No download API key or API charge.')
+        elif self.platform=='Instagram':
             hint=('Public Reel · Studio downloads a 720p MP4 and extracts MP3 locally.'
                   if self.kind.currentText()=='Audio' else 'Paste a full public Reel link for 720p MP4.')
         elif self.platform=='TikTok':
@@ -1890,15 +1912,78 @@ class Downloads(QDialog):
         self.hint.setText(hint+' Only download videos you have permission to use.')
 
     def sync(self):
+        from export_media import local_command
         busy=self.stop is not None
+        api=self.engine.currentData()=='api'
+        self.engine.setEnabled(not busy and not self.resume)
+        self.manage.setVisible(not api)
+        self.manage.setEnabled(not busy)
+        self.manage.setText('Update yt-dlp' if local_command() else 'Install yt-dlp')
+        self.check_formats.setVisible(not api)
+        self.check_formats.setEnabled(not busy and bool(self.source.text().strip()))
+        self.account.setVisible(api)
         for b in (self.source,self.kind,self.quality):b.setEnabled(not busy and not self.resume)
         self.account.setEnabled(not busy)
         self.account.setText('API key' if not self.key else 'Key saved')
-        self.submit.setText('Stop waiting' if busy else 'Resume job' if self.resume else 'Download' if self.key else 'Connect API key')
+        self.submit.setText(('Stop waiting' if api else 'Cancel') if busy else 'Resume job' if self.resume else 'Download' if self.key or not api else 'Connect API key')
         self.submit.setEnabled(True)
         self.discard.setVisible(bool(self.resume and not busy))
         self.meter.setVisible(busy)
         for widget in (self.play,self.seek,self.preview,self.archive):widget.setEnabled(bool(self.path) and not busy)
+
+    def change_engine(self):
+        self.detect_source(self.source.text())
+        self.sync()
+
+    def offer_api(self):
+        self.engine.setCurrentIndex(self.engine.findData('api'))
+        self.status.setText('Review the API format before continuing. No request has been sent.')
+
+    def local(self,action):
+        from export_media import check_link,DownloadError,local_command,run_local
+        from threading import Event
+        if self.stop is not None:return
+        source=self.source.text().strip()
+        folder=None
+        try:
+            if action!='install':check_link(source)
+            if action=='download':folder=self.folder()
+        except DownloadError as exc:return self.status.setText(str(exc))
+        except OSError:return self.status.setText('Cannot write to your output folder.')
+        needs_install=not local_command() and action!='install'
+        if action=='install' or needs_install:
+            message='Install the latest stable yt-dlp and its dependencies from PyPI in Studio’s private tools folder?'
+            if needs_install:message+=' Studio will then continue locally.'
+            if QMessageBox.question(self,'Set up local downloads',message,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        self.fallback.hide()
+        if action=='download':self.clear_result()
+        stop=self.stop=Event()
+        fmt=self.quality.currentData()
+        report=self.progress.emit
+        self.sync()
+        self.update_progress(-1,'Preparing local engine…')
+        def work(_):
+            if needs_install:
+                result,detail=run_local('install','',None,None,stop,report)
+                if not result:return None,detail
+            return run_local(action,source,fmt,folder,stop,report)
+        def done(pair):
+            result,detail=pair
+            self.stop=None
+            if action=='download' and result:
+                self.finished_job((result,None,detail))
+                return
+            if action=='check' and result:
+                heights,audio=result
+                self.available=heights or None
+                self.formats()
+                detail=('Video · '+', '.join(f'{n}p' for n in heights) if heights else 'Resolution unspecified')
+                detail+=' · '+('Audio detected' if audio else 'Audio unconfirmed')
+            self.sync()
+            self.status.setText(detail)
+            self.fallback.setVisible(result is None and not stop.is_set() and action!='install'
+                                     and self.engine.currentData()=='auto')
+        self.w.task(work,done,kind='download')
 
     def setup_key(self):
         import keyring
@@ -1952,6 +2037,7 @@ class Downloads(QDialog):
             self.submit.setEnabled(False)
             self.status.setText('Stopping locally…')
             return
+        if self.engine.currentData()!='api':return self.local('download')
         if not self.key and not self.resume:return self.setup_key()
         source=self.source.text().strip()
         try:
@@ -1968,6 +2054,14 @@ class Downloads(QDialog):
                      'Your download account may be charged when the file is ready, even if you stop waiting.\n\n'
                      f'Save to {folder}')
             if QMessageBox.question(self,'Confirm download',message,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        self.clear_result()
+        self.stop=Event()
+        self.update_progress(-1,'Connecting…')
+        self.sync()
+        args=source,fmt,self.key,folder,self.resume,self.stop,self.progress.emit
+        self.w.task(lambda _:download_media(*args),self.finished_job,kind='download')
+
+    def clear_result(self):
         self.player.stop()
         self.player.setSource(QUrl())
         self.placeholder.setText('Your download will appear here')
@@ -1975,11 +2069,6 @@ class Downloads(QDialog):
         self.clock.setText('0:00')
         self.seek.setRange(0,0)
         self.path=None
-        self.stop=Event()
-        self.update_progress(-1,'Connecting…')
-        self.sync()
-        args=source,fmt,self.key,folder,self.resume,self.stop,self.progress.emit
-        self.w.task(lambda _:download_media(*args),self.finished_job,kind='download')
 
     def update_progress(self,value,text):
         self.meter.setRange(0,0 if value<0 else 100)

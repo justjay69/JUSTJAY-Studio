@@ -118,6 +118,44 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     d=w.downloads
     d.player.setAudioOutput(None)
     QTest.qWait(100)
+    assert d.engine.currentData()=='auto' and d.quality.currentData()=='best'
+    d.source.setText(source)
+    http.reset_mock()
+    def settle():
+        for _ in range(400):
+            QTest.qWait(10)
+            if not w.jobs:return
+        raise AssertionError('Download task did not finish')
+    with patch.object(api,'local_command',return_value=[]),patch.object(api,'run_local') as run:
+        d.submit.click()
+        assert not run.called and not http.called
+    with patch.object(api,'local_command',return_value=['test']),patch.object(api,'run_local') as run:
+        run.return_value=(([480,1080],True),'Checked')
+        d.check_formats.click()
+        settle()
+        assert d.quality.count()==3 and d.quality.itemData(2)=='1080'
+        d.source.setText(reel)
+        assert d.quality.count()>3
+        d.engine.setCurrentIndex(d.engine.findData('local'))
+        run.return_value=(None,'Unavailable')
+        d.submit.click()
+        settle()
+        assert not d.fallback.isVisible() and not http.called
+        d.engine.setCurrentIndex(d.engine.findData('auto'))
+        def canceled(action,src,fmt,folder,stop,report):
+            stop.wait(2)
+            return None,'Stopped locally.'
+        run.side_effect=canceled
+        d.submit.click()
+        d.submit.click()
+        settle()
+        assert not d.fallback.isVisible() and not http.called
+        run.side_effect=None
+        d.submit.click()
+        settle()
+        assert d.fallback.isVisible() and not http.called
+        d.fallback.click()
+        assert d.engine.currentData()=='api' and not http.called
     assert d.submit.text()=='Connect API key' and d.quality.currentData()=='720'
     d.key=secret
     d.sync()
