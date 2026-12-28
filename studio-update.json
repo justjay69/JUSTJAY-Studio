@@ -1,13 +1,13 @@
 {
   "format": 1,
-  "version": "0.10.14",
-  "notes": "Compare image reference limits, filter by count and inspect video inputs. MartLLM and Kinovi warn when attached images exceed a known limit.",
+  "version": "0.10.15",
+  "notes": "Downloads brings public video links into Studio. Save video or extract MP3 and other audio formats, preview locally and add to Media Library. Requires a separate Video Download API key.",
   "files": {
     "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "c3be6c478965bbab38c9603f6037d5c6fec97da8ccfdcffebe3e60515884dbd0",
-    "export_media.py": "b689f285d3a6413a1ae299a775983aa369a4201c6d5bde739fd2270f004a2ab5",
+    "export_media.py": "a39cbd38d2d3c2842170d598e3c3b12a0f76fd4e88e6570687503daef4df441e",
     "kinovi.py": "c1a480c0c4279165e4b6dc9694a31d151e3b36f0a8da8596f274a0711cd5534c",
     "kinovi_options.py": "9ceced28747fdfa3d910477402c1aff47ca19337bbc138ec89ea9d6e3c875a6c",
     "kinovi_ui.py": "9d16bf3da35732ab6481c83f64de3c3506c9aa8d50112fcdcc0e00d9297871ad",
@@ -16,18 +16,18 @@
     "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "4b343bfd2034f1cd346820789558d406b1aa8155a492695469f28cc59671e5e7",
+    "studio.py": "cd8aa19c1da025849ba5851cf596bed538e5df186706e52c5ebbcf1308240f9d",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "c5d02838dae0df5a939b1b6d5f5be6d8dbd9d8926f82621ceaada7539b91e237",
+    "studio_updates.py": "c9477d7ab8bb93c5433ad69e622ed7c0428ae1a9e7045d0f9a3d35fc4d32a086",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "dbc01cf1e9e8c9bdb365e71869b7cd81d649af4520df6298c27b650afa6fb372",
+    "workbench.py": "c08a077b916472676c3334be7fd971bfc63e9ec93f70e124b7d18c13b5ac859b",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
     "format": 1,
-    "version": "0.10.14",
+    "version": "0.10.15",
     "files": {
       "Images/01-MartLLM-workspace.png": {
         "size": 309542,
@@ -193,13 +193,17 @@
         "size": 45590,
         "sha256": "e34e8608ed843d1def25727802361cc0aa41176bc1978d6fe5f29353d8e537e8"
       },
+      "Images/42-Downloads.png": {
+        "size": 36409,
+        "sha256": "b51e9ded08765a0e552a3beffc67c023cb5e4a67c6999989c53de97e730cf46f"
+      },
       "Quick-Start.pdf": {
         "size": 686846,
         "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
       },
       "User-Guide.html": {
-        "size": 41326,
-        "sha256": "3311ae9555660ee17500b71a9a542231d1fca6ca11c9b242a26faf45e28c3f0d"
+        "size": 42989,
+        "sha256": "d63cce2109f3b014026fb4893940c9edb185565c7bcd519ea176aec1d926466a"
       },
       "User-Manual.pdf": {
         "size": 5567787,

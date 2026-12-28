@@ -160,7 +160,7 @@ def mart_reference_schema(api,model,schema,refs,status):
         raise ValueError('MartLLM: live model response has no usable parameters.properties for '+model+'; no references uploaded.')
     status('MartLLM live schema fields: '+', '.join(sorted(props)))
     return fresh
-MEDIA_TYPES=[('Image',['.png','.jpg','.jpeg','.webp','.gif','.heic','.avif']),('Video',['.mp4','.mov','.webm']),('Audio',['.mp3','.wav','.m4a','.aac','.ogg'])]
+MEDIA_TYPES=[('Image',['.png','.jpg','.jpeg','.webp','.gif','.heic','.avif']),('Video',['.mp4','.mov','.webm']),('Audio',['.mp3','.wav','.m4a','.aac','.ogg','.flac','.opus'])]
 MEDIA_FILTER="Media ("+" ".join("*"+suffix for _,extensions in MEDIA_TYPES for suffix in extensions)+")"
 
 def apply_continuation_aspect(fields,ratio):
@@ -463,7 +463,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.14 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.15 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
@@ -634,6 +634,9 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         stories.setStyleSheet('background:#533798;color:white;font-weight:bold')
         stories.clicked.connect(lambda:open_story(self))
         top.insertWidget(1,stories)
+        downloads=QPushButton("Downloads")
+        downloads.clicked.connect(lambda:workbench.open_downloads(self))
+        top.insertWidget(3,downloads)
         # Explicit non-text cursors; keep native splitter and text-edit cursors.
         self.centralWidget().setCursor(Qt.ArrowCursor)
         for widget in (self.picture,self.video,self.stack,self.shell.sidebar,self.shell.nav_scroll.viewport(),self.list,self.list.viewport()):
@@ -2616,7 +2619,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
 
     def show_media(self,p,expected_audio=False,sequence=None):
         current=Path(p).resolve()
-        supported={'.png','.jpg','.jpeg','.webp','.gif','.heic','.avif','.mp4','.mov','.webm','.mp3','.wav','.m4a','.aac','.ogg'}
+        supported={'.png','.jpg','.jpeg','.webp','.gif','.heic','.avif','.mp4','.mov','.webm','.mp3','.wav','.m4a','.aac','.ogg','.flac','.opus'}
         if sequence is None:
             sequence=[current]
             output=Path(self.cfg.get('output',ROOT/'Output')).resolve()

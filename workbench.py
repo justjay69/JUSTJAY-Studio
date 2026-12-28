@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.14 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.15 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -899,7 +899,7 @@ class Story(QDialog):
 
     def pick_files(self,kind):
         filters={'Image':'*.png *.jpg *.jpeg *.webp *.heic *.avif','Video':'*.mp4 *.mov *.webm *.mkv',
-                 'Audio':'*.mp3 *.wav *.m4a *.aac *.ogg *.webm'}
+                 'Audio':'*.mp3 *.wav *.m4a *.aac *.ogg *.flac *.opus *.webm'}
         parent=QApplication.activeModalWidget() or self
         paths=QFileDialog.getOpenFileNames(parent,'Add story references','',f'{kind} ({filters[kind]})')[0]
         items=[]
@@ -1728,3 +1728,271 @@ class TrimVideo(QDialog):
         if saved:
             self.w.note('Saved '+str(saved))
             QMessageBox.information(self,'PNG saved',str(saved))
+
+
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QDesktopServices
+
+
+def open_downloads(w):
+    if not hasattr(w,'downloads'):
+        w.downloads=Downloads(w)
+    w.downloads.show()
+    w.downloads.raise_()
+    w.downloads.activateWindow()
+
+
+class Downloads(QDialog):
+    progress=Signal(int,str)
+    service='JUSTJAY Studio Video Download API'
+
+    def __init__(self,w):
+        super().__init__(w)
+        import keyring
+        self.w=w
+        self.path=self.resume=self.stop=None
+        self.setWindowTitle('JUSTJAY Studio   /   Downloads')
+        self.resize(900,440)
+        self.setStyleSheet("""
+            QFrame#downloadCard {background:#181c2d;border:1px solid #343953;border-radius:14px}
+            QLabel {background:transparent}
+            QPushButton#download {background:#7541d4;color:white;font-weight:700;padding:11px}
+            QPushButton#download:hover {background:#8953ea}
+            QProgressBar {border:0;background:#30354c;border-radius:3px}
+            QProgressBar::chunk {background:#82eedb;border-radius:3px}
+        """)
+        body=QHBoxLayout(self)
+        body.setContentsMargins(16,16,16,16)
+        body.setSpacing(14)
+        def panel(weight):
+            card=QFrame()
+            card.setObjectName('downloadCard')
+            body.addWidget(card,weight)
+            layout=QVBoxLayout(card)
+            layout.setContentsMargins(18,18,18,18)
+            layout.setSpacing(12)
+            return layout
+        left,right=panel(4),panel(5)
+        title='font-size:20px;font-weight:700'
+        muted='color:#b4b9d2;font-size:12px'
+        head=row(left)
+        label(head,'Input',title)
+        head.addStretch()
+        self.account=button(head,'API key',self.setup_key)
+        try:self.key=keyring.get_password(self.service,'api') or ''
+        except Exception:self.key=''
+        label(left,'Video URL')
+        self.source=QLineEdit()
+        self.source.setPlaceholderText('Paste a public video link')
+        self.source.setClearButtonEnabled(True)
+        self.source.setMinimumHeight(40)
+        self.source.setAccessibleName('Video URL')
+        left.addWidget(self.source)
+        label(left,'Format')
+        formats=row(left)
+        self.kind=QComboBox()
+        self.kind.addItems(['Video','Audio'])
+        self.kind.setAccessibleName('Media type')
+        formats.addWidget(self.kind)
+        self.quality=QComboBox()
+        self.quality.setAccessibleName('Download format')
+        formats.addWidget(self.quality,1)
+        self.kind.currentIndexChanged.connect(self.formats)
+        self.hint=label(left,'',muted)
+        self.hint.setWordWrap(True)
+        self.quality.currentIndexChanged.connect(self.limit)
+        self.formats()
+        left.addStretch()
+        self.status=label(left,'',muted)
+        self.status.setWordWrap(True)
+        self.meter=QProgressBar()
+        self.meter.setFixedHeight(6)
+        self.meter.setTextVisible(False)
+        left.addWidget(self.meter)
+        self.progress.connect(self.update_progress)
+        actions=row(left)
+        self.submit=button(actions,'Download',self.start)
+        self.submit.setObjectName('download')
+        self.discard=button(actions,'New link',self.forget)
+        top=row(right)
+        label(top,'Result',title)
+        top.addStretch()
+        button(top,'Open folder',self.open_folder)
+        self.stack=QStackedWidget()
+        empty=QLabel('Your download will appear here')
+        empty.setAlignment(Qt.AlignCenter)
+        empty.setStyleSheet('background:#0c0e18;color:#a4abc8;border-radius:9px')
+        self.stack.addWidget(empty)
+        from PySide6.QtMultimediaWidgets import QVideoWidget
+        self.monitor=QVideoWidget()
+        self.stack.addWidget(self.monitor)
+        self.audio_card=QLabel()
+        self.audio_card.setAlignment(Qt.AlignCenter)
+        self.audio_card.setStyleSheet('background:#101326;color:#c7afff;font-size:22px;font-weight:bold;border-radius:10px')
+        self.stack.addWidget(self.audio_card)
+        self.stack.setMinimumSize(280,165)
+        right.addWidget(self.stack,1)
+        self.player=QMediaPlayer(self)
+        self.sound=QAudioOutput(self)
+        self.sound.setVolume(w.audio.volume())
+        self.player.setAudioOutput(self.sound)
+        self.player.setVideoOutput(self.monitor)
+        playbar=row(right)
+        self.play=button(playbar,'Play',self.toggle)
+        self.seek=PlaybackSlider(self.player,play_on_click=False)
+        playbar.addWidget(self.seek,1)
+        self.clock=label(playbar,'0:00',muted)
+        self.player.durationChanged.connect(lambda ms:self.seek.setRange(0,ms))
+        self.player.positionChanged.connect(self.position)
+        self.player.playbackStateChanged.connect(lambda _:self.play.setText('Pause' if self.player.isPlaying() else 'Play'))
+        self.player.errorOccurred.connect(lambda *_:self.status.setText('File saved. Preview unavailable. Try Open folder.'))
+        result=row(right)
+        self.archive=button(result,'Add to Media Library',self.add)
+        self.preview=button(result,'Open in Studio',self.open_result)
+        for b in self.findChildren(QPushButton):b.setAutoDefault(False)
+        self.sync()
+
+    def formats(self):
+        from export_media import VIDEO_FORMATS,AUDIO_FORMATS
+        audio=self.kind.currentText()=='Audio'
+        self.quality.clear()
+        for name,value in (AUDIO_FORMATS if audio else VIDEO_FORMATS).items():self.quality.addItem(name,value)
+        self.quality.setCurrentIndex(self.quality.findData('mp3' if audio else '720'))
+
+    def limit(self):
+        minutes=30 if self.quality.currentData() in ('mp44k','mp48k','4k','8k') else 180
+        self.hint.setText(f'Up to {minutes} minutes · Quality depends on the source. Only download videos you have permission to use.')
+
+    def sync(self):
+        busy=self.stop is not None
+        for b in (self.source,self.kind,self.quality):b.setEnabled(not busy and not self.resume)
+        self.account.setEnabled(not busy)
+        self.account.setText('API key' if not self.key else 'Key saved')
+        self.submit.setText('Stop waiting' if busy else 'Resume job' if self.resume else 'Download' if self.key else 'Connect API key')
+        self.submit.setEnabled(True)
+        self.discard.setVisible(bool(self.resume and not busy))
+        self.meter.setVisible(busy)
+        for widget in (self.play,self.seek,self.preview,self.archive):widget.setEnabled(bool(self.path) and not busy)
+
+    def setup_key(self):
+        import keyring
+        d=QDialog(self)
+        d.setWindowTitle('Video Download API')
+        layout=QVBoxLayout(d)
+        label(layout,'Get a key from Video Download API, then paste it here.')
+        button(layout,'Get API key / Manage balance',lambda:QDesktopServices.openUrl(QUrl('https://video-download-api.com/get-api-key')))
+        field=QLineEdit()
+        field.setEchoMode(QLineEdit.Password)
+        field.setPlaceholderText('Paste API key')
+        layout.addWidget(field)
+        label(layout,'Stored in Windows Credential Manager.')
+        actions=row(layout)
+        remove=button(actions,'Remove key',lambda:d.done(2))
+        remove.setVisible(bool(self.key))
+        button(actions,'Cancel',d.reject)
+        save=button(actions,'Save key',d.accept)
+        save.setEnabled(False)
+        field.textChanged.connect(lambda text:save.setEnabled(bool(text.strip())))
+        save.setDefault(True)
+        result=d.exec()
+        if not result:return
+        try:
+            if result==2:
+                keyring.delete_password(self.service,'api')
+                self.key=''
+            else:
+                keyring.set_password(self.service,'api',field.text().strip())
+                self.key=field.text().strip()
+        except Exception:
+            QMessageBox.warning(self,'Credential Manager','Could not change the saved key. Check Windows Credential Manager.')
+        field.clear()
+        self.sync()
+
+    def folder(self):
+        folder=self.w.output()/'Downloads'
+        folder.mkdir(parents=True,exist_ok=True)
+        return folder
+
+    def open_folder(self):
+        try:folder=self.path.parent if self.path else self.folder()
+        except OSError:return self.status.setText('Cannot open the output folder.')
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder.resolve())))
+
+    def start(self):
+        from export_media import check_link,download_media,DownloadError
+        from threading import Event
+        if self.stop is not None:
+            self.stop.set()
+            self.submit.setEnabled(False)
+            self.status.setText('Stopping locally…')
+            return
+        if not self.key and not self.resume:return self.setup_key()
+        source=self.source.text().strip()
+        try:
+            check_link(source)
+            folder=self.folder()
+        except DownloadError as exc:return self.status.setText(str(exc))
+        except OSError:return self.status.setText('Cannot write to your output folder.')
+        fmt=self.quality.currentData()
+        if not self.resume:
+            message=(f'Send this URL to Video Download API for {self.quality.currentText()}?\n\n'
+                     'Your download account may be charged when the file is ready, even if you stop waiting.\n\n'
+                     f'Save to {folder}')
+            if QMessageBox.question(self,'Confirm download',message,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.stack.setCurrentIndex(0)
+        self.path=None
+        self.stop=Event()
+        self.update_progress(-1,'Connecting…')
+        self.sync()
+        args=source,fmt,self.key,folder,self.resume,self.stop,self.progress.emit
+        self.w.task(lambda _:download_media(*args),self.finished_job,kind='download')
+
+    def update_progress(self,value,text):
+        self.meter.setRange(0,0 if value<0 else 100)
+        if value>=0:self.meter.setValue(value)
+        self.status.setText(text)
+
+    def finished_job(self,result):
+        self.stop=None
+        self.path,self.resume,message=result
+        self.sync()
+        self.status.setText(message)
+        if self.path:
+            self.kind_saved=self.kind.currentText()
+            self.audio_card.setText('♫   '+self.quality.currentText())
+            self.stack.setCurrentIndex(2 if self.kind.currentText()=='Audio' else 1)
+            self.player.setSource(QUrl.fromLocalFile(str(self.path.resolve())))
+            self.player.play()
+            self.player.pause()
+            self.w.note('File saved in Downloads.')
+        elif not self.isVisible():self.w.note('Open Downloads to check the download.')
+
+    def forget(self):
+        if QMessageBox.question(self,'Leave job','Forget this job? It may still finish and incur a charge.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        self.resume=None
+        self.source.clear()
+        self.status.clear()
+        self.sync()
+
+    def position(self,ms):
+        self.seek.follow(ms)
+        self.clock.setText(f'{ms//60000}:{ms//1000%60:02d}')
+
+    def toggle(self):
+        if self.player.isPlaying():self.player.pause()
+        else:self.player.play()
+
+    def hideEvent(self,event):
+        self.player.pause()
+        super().hideEvent(event)
+
+    def add(self):
+        if not self.path.is_file():return self.status.setText('File moved or deleted.')
+        self.w.library.import_media(self,[self.path],lambda p:self.kind_saved,lambda:None)
+
+    def open_result(self):
+        if not self.path.is_file():return self.status.setText('File moved or deleted.')
+        self.hide()
+        self.w.show_media(self.path)
