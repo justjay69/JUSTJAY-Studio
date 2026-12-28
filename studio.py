@@ -463,7 +463,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.17 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.18 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
@@ -596,7 +596,12 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         r.addWidget(self.activity)
         self.stack=QStackedWidget();self.stack.setMinimumHeight(180);r.addWidget(self.stack,1)
         self.picture=workbench.Screen('Your creations appear here');self.picture.setAlignment(Qt.AlignCenter);self.picture.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored);self.stack.addWidget(self.picture)
-        self.video=QVideoWidget();self.video.setAspectRatioMode(Qt.KeepAspectRatio);self.stack.addWidget(self.video)
+        # The scroll area must size the preview, even when Qt reports a 4K portrait frame.
+        self.stack.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+        self.video=QVideoWidget()
+        self.video.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+        self.video.setAspectRatioMode(Qt.KeepAspectRatio)
+        self.stack.addWidget(self.video)
         self.comet=workbench.Comet();self.stack.addWidget(self.comet)
         self.original=QPixmap();self.picture.installEventFilter(self);self.video.installEventFilter(self)
         self.player=QMediaPlayer(self);self.audio=QAudioOutput(self);self.player.setAudioOutput(self.audio);self.player.setVideoOutput(self.video)

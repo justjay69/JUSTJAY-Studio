@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.17 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.18 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -1845,6 +1845,8 @@ class Downloads(QDialog):
         self.stack.addWidget(empty)
         from PySide6.QtMultimediaWidgets import QVideoWidget
         self.monitor=QVideoWidget()
+        self.monitor.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+        self.monitor.setAspectRatioMode(Qt.KeepAspectRatio)
         self.stack.addWidget(self.monitor)
         self.audio_card=QLabel()
         self.audio_card.setAlignment(Qt.AlignCenter)
