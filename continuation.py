@@ -214,6 +214,7 @@ class Clip:
     frames: list
     poster: bytes
     color: tuple = (0,0,0)
+    check_audio: bool = False
 
 def checked_color(values):
     if not isinstance(values,(list,tuple)) or len(values)!=3 or not all(type(n) is int and abs(n)<=24 for n in values):
@@ -295,18 +296,24 @@ def _distance(x,y):
     return (max(ImageStat.Stat(delta).mean),
             max(high for low,high in delta.resize((12,12),Image.Resampling.BOX).getextrema()))
 
-def _nearby(first,second,left,right,threshold):
+def quiet_limits(first,second):
+    return _budget(first,True),_budget(second,False)
+
+def audio_risk(edit,limits):
+    return any(trim+overlap(edit)>limit for trim,limit in zip(edit[:2],limits))
+
+def _nearby(first,second,threshold):
     # Each discarded frame must resemble the retained edge, including local
     # detail. Reject a gesture even if it returns to the starting position.
-    def still(frames,limit):
+    def still(frames):
         out=[]
-        for i,f in enumerate(frames[:min(12,limit+1)]):
+        for i,f in enumerate(frames):
             if any(avg>1.25 or local>9 for avg,local in
                    (_distance(f,prev) for prev in frames[:i])):break
             out.append(f)
         return out
-    a=still(first.frames[-12:][::-1],left)
-    b=still(second.frames[:12],right)
+    a=still(first.frames[-12:][::-1])
+    b=still(second.frames[:12])
     # A sustained still shot may be a deliberate pause. Keep its timing.
     if len(a)==len(b)==12:return None
     best=None
@@ -317,25 +324,26 @@ def _nearby(first,second,left,right,threshold):
             if error>3 or local>12 or 100*(1-error/255)<threshold:continue
             # Prefer removing a brief motionless hold, but keep long pauses.
             trim=j+1 if j+1<len(b) else j
-            if i+trim>11:continue
-            score=error+.05*local-.10*min(i+trim,8)+.15*max(0,i+trim-8)
+            if i+trim>8:continue
+            score=error+.05*local-.10*(i+trim)
             candidate=(score,i+trim,i,trim)
             if best is None or candidate<best:best=candidate
     return best[2:] if best else None
 
 def match(first,second,threshold=96.5,strategy='Auto'):
-    left,right=_budget(first,True),_budget(second,False)
+    # Keep visual alignment independent of audio, including unreadable tracks.
     if strategy in ('Auto','Motion'):
         cut=_motion(first,second,threshold)
-        if cut and cut[0]<=left and cut[1]<=right:return cut
+        if cut:return cut
     if strategy in ('Auto','Nearby'):
-        cut=_nearby(first,second,left,right,threshold)
+        cut=_nearby(first,second,threshold)
         if cut and any(cut):return cut
     if strategy in ('Auto','Shared frame'):
         if _shared(first,second,threshold):
-            return (0,1) if right else (0,0)
+            return (0,1)
     fade=min(4,first.count//3,second.count//3)
-    if strategy=='Auto' and fade and left>=fade and right>=fade:
+    # Without a visual match, avoid overlapping active audio.
+    if strategy=='Auto' and fade and min(quiet_limits(first,second))>=fade:
         return (0,0,fade)
     return (0,0)
 
@@ -416,6 +424,7 @@ def sequence(paths, cuts=None):
                 tail=inspect(paths[i-1],True)
                 cut=match(tail,clip)
                 if cut[0]+overlap(cut)+(edits[-1][1]+overlap(edits[-1]) if edits else 0)>=tail.count:cut=(0,0)
+            if any(cut[:2]):clip.check_audio=audio_risk(cut,quiet_limits(clips[-1],clip))
             edits.append(tuple(cut))
         clip.frames=[clip.frames[min(8,len(clip.frames)-1)]]
         clips.append(clip)
@@ -556,6 +565,7 @@ class Take:
     similarity: float
     motion: float
     light: float
+    check_audio: bool = False
 
     def current(self):
         try:return self.signatures == (stamp(self.source),stamp(self.path))
@@ -586,7 +596,8 @@ def check_take(source,path):
     similarity=pct([mean(ImageChops.difference(x,y)) for x,y in appearance])
     light=pct([abs(mean(x)-mean(y)) for x,y in appearance])
     motion=motion_score(pairs)
-    return Take(a.path,b.path,(a.stamp,b.stamp),edit,similarity,motion,light)
+    return Take(a.path,b.path,(a.stamp,b.stamp),edit,similarity,motion,light,
+                bool(any(edit[:2]) and audio_risk(edit,quiet_limits(a,b))))
 
 def motion_score(pairs):
     def mean(img):return ImageStat.Stat(img).mean[0]

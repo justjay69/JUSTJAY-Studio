@@ -36,12 +36,23 @@ class SmartJoin(unittest.TestCase):
             self.a.sound=self.b.sound=True
             c._quiet_edge.cache_clear()
             with patch.object(c,'stamp',return_value=(0,0)),patch.object(c,'execute',return_value=samples.tobytes()):
-                self.assertEqual(c.match(self.a,self.b)[int(k==0)],0)
+                cut=c.match(self.a,self.b)
+                self.assertEqual(cut,(7,1))
+                self.assertTrue(c.audio_risk(cut,c.quiet_limits(self.a,self.b)))
+                self.assertEqual(c.match(self.a,self.b,strategy='Shared frame'),(0,1))
 
     def test_unreadable(self):
         c._quiet_edge.cache_clear()
         self.a.sound=self.b.sound=True
-        self.assertEqual(c.match(self.a,self.b),(0,0))
+        self.assertEqual(c.match(self.a,self.b),(7,1))
+        self.assertTrue(c.audio_risk((7,1),c.quiet_limits(self.a,self.b)))
+
+    def test_cap(self):
+        a=clip([frame(5)]*8+[frame(30)]*12)
+        b=clip([frame(30)]*5+[frame(70)]*15)
+        self.assertEqual(sum(c.match(a,b,strategy='Nearby')),8)
+        self.assertFalse(c.audio_risk((7,1),c.quiet_limits(a,b)))
+        self.assertFalse(c.audio_risk(c.PICTURE_FADE,(0,0)))
 
     def test_motion(self):
         seq=[frame(3*i) for i in range(30)]

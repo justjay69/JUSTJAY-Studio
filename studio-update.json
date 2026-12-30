@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "version": "0.10.25",
-  "notes": "Take Manager lets you choose and preview a join. Picture Fade blends the video without shortening dialogue when Auto cannot safely overlap audio.",
+  "version": "0.10.26",
+  "notes": "Seamless matches the picture even with active audio. Preview flagged trims to check dialogue. Nearby removes up to eight still frames total.",
   "files": {
     "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
-    "continuation.py": "03019b3cca68cda24308f3cbde7c59633bbae6bace4fd542860772a372cd94ee",
+    "continuation.py": "97d85cce4a8823a73ae7e930a2f039ec8ffe35e1772e71dcbd02d1c49dd9e93e",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "c3be6c478965bbab38c9603f6037d5c6fec97da8ccfdcffebe3e60515884dbd0",
     "export_media.py": "8d1ad15f29839a190eb98f5f9400d74f2303193629a633d8518ca392e9c2f737",
@@ -16,18 +16,18 @@
     "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "5ead53c01a25f18cea776f323c81af49a1f5735afbe6169daa4c50c7d60a83b7",
+    "studio.py": "d8ef3be17b0e1e6105325befb1f2ad406bf17363dbb062256d30103ab8d1a4e5",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "1d3c0fe2c4706d01cd753055cea3e9b7c710c921e44061b3a436a0db94cf811f",
+    "studio_updates.py": "88690b5232e4ae5ba73be37fe9a8dc1c8bc4ec61f8eed8524d119188d5609faa",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "5f47bd9dd96bd2f3ebf56671ab9c95dc56a59588e5dba5ecde4574cfe6fe1bc5",
+    "workbench.py": "bb06b9e72cad7d1c757fff12ee0c2cf8dcdb632cbf0c20fd3d8a8be299a5b555",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
     "format": 1,
-    "version": "0.10.25",
+    "version": "0.10.26",
     "files": {
       "Images/01-MartLLM-workspace.png": {
         "size": 309542,
@@ -206,8 +206,8 @@
         "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
       },
       "User-Guide.html": {
-        "size": 45772,
-        "sha256": "427ca5bf088d8531bc1c20df9b3c727dfcb77c9b3c10d6ecafde7ecfed794141"
+        "size": 46118,
+        "sha256": "4d5d84862cff9b2ac14b95b87567823a5b3290efc767c59afb1bfd46185055d7"
       },
       "User-Manual.pdf": {
         "size": 5567787,

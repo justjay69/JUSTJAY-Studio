@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.25 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.26 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -691,6 +691,7 @@ class Story(QDialog):
         ranges=st.spans(self.clips,self.edits)
         for i,(clip,(start,end)) in enumerate(zip(self.clips,ranges)):
             detail='Opening' if i==0 else st.mode(self.edits[i-1])
+            if i and clip.check_audio:detail+=' · Check audio'
             if any(clip.color):detail+=' · Color'
             item=QListWidgetItem(QIcon(picture(clip)),f'Scene {i+1:02}   ·   {(end-start)/24:.2f}s\n{detail}')
             item.setToolTip(str(clip.path));self.strip.addItem(item)
@@ -746,10 +747,11 @@ class Story(QDialog):
         def load_pair():
             if any(st.stamp(c.path)!=c.stamp for c in (a,b)):
                 raise ValueError('A source changed. Reopen the story.')
-            return st.inspect(a.path,True),st.inspect(b.path,False)
+            left,right=st.inspect(a.path,True),st.inspect(b.path,False)
+            return left,right,st.quiet_limits(left,right)
         data=self.run('Loading frames…',load_pair)
         if not data:return
-        a,b=data
+        a,b,limits=data
         a.color=self.clips[i-1].color
         b.color=self.clips[i].color
         dialog=QDialog(self);dialog.setWindowTitle(f'Review join   /   Scene {i} → {i+1}')
@@ -791,7 +793,7 @@ class Story(QDialog):
         auto=panel()
         strategy=QComboBox()
         strategy.addItems(['Auto','Motion','Nearby','Shared frame'])
-        strategy.setToolTip('Auto tries repeated motion, nearby still frames and a shared endpoint. Active sound limits automatic trims. Manual trims remain available.')
+        strategy.setToolTip('Auto tries repeated motion, nearby still frames and a shared endpoint. Audio warnings do not block a visual match. Nearby trims at most eight frames total.')
         auto.addWidget(strategy)
         label(auto,'Similarity')
         threshold=QDoubleSpinBox();threshold.setRange(90,100);threshold.setDecimals(1)
@@ -853,6 +855,8 @@ class Story(QDialog):
             motion=st.join_motion(a,b,cut)
             hint='Check motion' if motion is not None and motion<35 else ''
             decision.setText('4 frames blended   •   Full audio timing' if st.picture_pad(cut) else f'{sum(cut[:2])} frames trimmed    •    {st.overlap(cut)} frames overlapped    {hint}')
+            if st.audio_risk(cut,limits):
+                decision.setText(decision.text()+'   •   Check dialogue')
             decision.setToolTip('Motion compares frame changes across the cut. Preview the transition to check movement.')
             summary.setText(f'Join reduction    {st.loss(cut)/24:.3f} s     /     Story length    {total/24:.3f} s')
             try:st.spans(self.clips,edits);valid=True
@@ -874,14 +878,14 @@ class Story(QDialog):
                     return
                 if st.picture_pad(cut):
                     choices['Picture Fade'].setChecked(True)
-                    note.setText('No safe audio overlap found. Picture Fade keeps both clips at full length.')
+                    note.setText('No visual trim found. Picture Fade keeps both clips at full length.')
                 elif st.overlap(cut):
                     choices['Soft Fade'].setChecked(True)
                     fade.setValue(st.overlap(cut))
                     note.setText('No reliable match. Soft Fade suggested. Choose Hard Cut to keep the full duration.')
                 elif not any(cut):
                     choices['Hard Cut'].setChecked(True)
-                    note.setText('No safe trim found. Keeping both clips in full. Select Seamless to try another search.')
+                    note.setText('No matching trim found. Keeping both clips in full. Select Seamless to try another search.')
                 elif cut==(0,1):
                     note.setText('Opening frame matches the previous ending. Skipping one frame. Preview motion and dialogue.')
                 else:note.setText(f'{method} trims {cut[0]} ending and {cut[1]} opening frames. Preview the action and dialogue.')
@@ -902,6 +906,7 @@ class Story(QDialog):
         note.setText('Review the current join or choose another transition. Preview loops until you close it.')
         update()
         if dialog.exec():
+            self.clips[i].check_audio=st.audio_risk(edits[i-1],limits)
             self.clips[i].color=b.color
             self.edits=edits
             self.draw(i)
@@ -1138,6 +1143,8 @@ class Story(QDialog):
                     c.color=st.checked_color(values)
                     c.frames=[c.frames[min(8,len(c.frames)-1)]]
                     clips.append(c)
+                for a,b,edit in zip(clips,clips[1:],cuts):
+                    if any(edit[:2]):b.check_audio=st.audio_risk(edit,st.quiet_limits(a,b))
                 st.spans(clips,cuts)
                 return clips
             clips=self.run('Restoring scenes…',read)
@@ -1259,7 +1266,9 @@ def review_takes(w):
                  'Hard Cut':'Keep both clips in full with an immediate switch.',
                  'Seamless':'Trim matching footage. Check motion and dialogue.'}
         hint=reasons.get(st.mode(edit),'')
-        if choice==0 and st.picture_pad(edit):hint='No safe audio overlap found. '+hint
+        if choice==0 and st.picture_pad(edit):hint='No visual trim found. '+hint
+        if choice==0 and getattr(ranked[index][1][0],'check_audio',False):
+            hint='This trim may cut dialogue. Preview it or choose Picture Fade to keep full audio.'
         reason.setText(hint)
     selector.currentIndexChanged.connect(change_join)
     bar=row(col)
@@ -1276,6 +1285,7 @@ def review_takes(w):
             clip=st.inspect(take.path,False,window=1)
             if clip.stamp!=take.signatures[1]:raise ValueError('Take changed. Check the file again.')
             clip.frames=[clip.frames[min(8,len(clip.frames)-1)]]
+            clip.check_audio=bool(any(edit[:2]) and take.check_audio)
             clips=page.clips+[clip]
             edits=page.edits+[edit]
             st.spans(clips,edits)

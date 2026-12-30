@@ -25,17 +25,20 @@ with tempfile.TemporaryDirectory() as tmp:
     w.player=Mock()
     w.take_clip=clip
     take=wb.st.Take(path,path,(clip.stamp,clip.stamp),wb.st.PICTURE_FADE,85,16,98)
-    w.take_list=[(take,{}),(take,{})]
+    risky=wb.st.Take(path,path,(clip.stamp,clip.stamp),(7,1),96,18,96,True)
+    w.take_list=[(take,{}),(risky,{})]
     def run(d):
         if d is page:return 0
         select=d.findChild(QComboBox)
         table=d.findChild(QTableWidget)
         buttons={b.text():b for b in d.findChildren(QPushButton)}
-        assert table.item(0,5).text()=='Picture Fade'
+        assert table.item(0,5).text()=='Seamless'
+        def warning():return any('may cut dialogue' in l.text() for l in d.findChildren(wb.QLabel))
+        assert warning()
         select.setCurrentText('Soft Fade')
-        assert table.item(0,4).text()=='0.17 s'
+        assert not warning() and table.item(0,4).text()=='0.17 s'
         table.selectRow(1)
-        assert select.currentText()=='Suggested'
+        assert select.currentText()=='Suggested' and table.item(1,5).text()=='Picture Fade'
         table.selectRow(0)
         assert select.currentText()=='Soft Fade'
         select.setCurrentText('Hard Cut')

@@ -1,16 +1,20 @@
 # JUSTJAY Studio
 
-**v0.10.25 Alpha · AI Creative Workspace for Windows**
+**v0.10.26 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
+## Visual matching in v0.10.26
+
+Seamless chooses the visual match even when sound is present. Nearby trims up to eight still frames total. Matching repeated motion can remove longer sections. If Studio flags audio, preview the join and listen for missing words. Choose Picture Fade to keep the full audio. The warning checks sound levels and can include background noise.
+
 ## Continuation joins in v0.10.25
 
-Use the Join menu in Take Manager to preview a different transition without generating again. Picture Fade blends four video frames while keeping both clips and their audio at full length. Auto suggests it for continuations when no safe trim or audio overlap is available. Soft Fade overlaps picture and audio. Hard Cut switches instantly. To change an existing join, double-click the incoming scene and select Picture Fade.
+Use the Join menu in Take Manager to preview a different transition without generating again. Picture Fade blends four video frames while keeping both clips and their audio at full length. Auto can suggest it when the picture does not match and audio overlap could cut dialogue. Soft Fade overlaps picture and audio. Hard Cut switches instantly. To change an existing join, double-click the incoming scene and select Picture Fade.
 
 ## Smart Continuation in v0.10.24
 
-In Story Studio, choose Review join → Seamless. Auto checks overlapping motion, nearby still frames and shared endpoints. Select Motion, Nearby or Shared frame and click Find match to try one method. Nearby checks up to 12 frames on each side. Active audio limits automatic trimming. Preview quiet speech and important gestures before accepting. Hard Cut keeps both clips in full.
+In Story Studio, choose Review join → Seamless. Auto checks overlapping motion, nearby still frames and shared endpoints. Select Motion, Nearby or Shared frame and click Find match to try one method. Nearby checks up to 12 frames on each side. Nearby removes at most eight still frames total. Preview quiet speech and important gestures before accepting. Hard Cut keeps both clips in full.
 
 ## Media Library in v0.10.21
 
@@ -341,7 +345,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.25 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.26 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 
