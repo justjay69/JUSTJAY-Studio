@@ -261,7 +261,85 @@ def inspect(path, tail,window=WINDOW):
     frames=end[-window*FPS:] if tail else (sample(0) if start else end)[:window*FPS]
     return Clip(path,signature,sound,(width,height),count,frames,png)
 
-def match(first,second,threshold=96.5):
+@lru_cache(maxsize=64)
+def _quiet_edge(path, signature, count, tail):
+    """Count quiet frames from the edit edge, with stereo channels kept separate."""
+    from array import array
+    import sys
+    n=min(count,FPS*WINDOW+2)
+    start=count-n if tail else 0
+    try:
+        if stamp(path)!=signature:return 0
+        raw=execute(['-i',str(path),'-map','0:a:0','-vn','-af',
+            f'aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,atrim=start_sample={start*2000}:end_sample={(start+n)*2000}',
+            '-f','s16le','-'],timeout=15)
+    except (RuntimeError,OSError,subprocess.TimeoutExpired):
+        return 0
+    if len(raw)!=n*8000:return 0
+    samples=array('h',raw)
+    if sys.byteorder=='big':samples.byteswap()
+    for k in range(n):
+        i=n-1-k if tail else k
+        block=samples[i*4000:(i+1)*4000]
+        if max(block)>180 or min(block)<-180 or sum(v*v for v in block)>65**2*4000:
+            return k
+    return n
+
+def _budget(clip,tail):
+    if not clip.sound:return clip.count-1
+    # Reserve two frames of quiet next to any detected audio.
+    return max(0,_quiet_edge(clip.path,clip.stamp,clip.count,tail)-2)
+
+def _distance(x,y):
+    delta=ImageChops.difference(x,y)
+    return (max(ImageStat.Stat(delta).mean),
+            max(high for low,high in delta.resize((12,12),Image.Resampling.BOX).getextrema()))
+
+def _nearby(first,second,left,right,threshold):
+    # Each discarded frame must resemble the retained edge, including local
+    # detail. Reject a gesture even if it returns to the starting position.
+    def still(frames,limit):
+        out=[]
+        for i,f in enumerate(frames[:min(12,limit+1)]):
+            if any(avg>1.25 or local>9 for avg,local in
+                   (_distance(f,prev) for prev in frames[:i])):break
+            out.append(f)
+        return out
+    a=still(first.frames[-12:][::-1],left)
+    b=still(second.frames[:12],right)
+    # A sustained still shot may be a deliberate pause. Keep its timing.
+    if len(a)==len(b)==12:return None
+    best=None
+    for i,x in enumerate(a):
+        if ImageStat.Stat(x.convert('L')).stddev[0]<8:continue
+        for j,y in enumerate(b):
+            error,local=_distance(x,y)
+            if error>3 or local>12 or 100*(1-error/255)<threshold:continue
+            # Prefer removing a brief motionless hold, but keep long pauses.
+            trim=j+1 if j+1<len(b) else j
+            if i+trim>11:continue
+            score=error+.05*local-.10*min(i+trim,8)+.15*max(0,i+trim-8)
+            candidate=(score,i+trim,i,trim)
+            if best is None or candidate<best:best=candidate
+    return best[2:] if best else None
+
+def match(first,second,threshold=96.5,strategy='Auto'):
+    left,right=_budget(first,True),_budget(second,False)
+    if strategy in ('Auto','Motion'):
+        cut=_motion(first,second,threshold)
+        if cut and cut[0]<=left and cut[1]<=right:return cut
+    if strategy in ('Auto','Nearby'):
+        cut=_nearby(first,second,left,right,threshold)
+        if cut and any(cut):return cut
+    if strategy in ('Auto','Shared frame'):
+        if _shared(first,second,threshold):
+            return (0,1) if right else (0,0)
+    fade=min(4,first.count//3,second.count//3)
+    if strategy=='Auto' and fade and left>=fade and right>=fade:
+        return (0,0,fade)
+    return (0,0)
+
+def _motion(first,second,threshold):
     """Find a sustained alignment, then cut in a locally stable part of it."""
     def small(c):
         return [f.convert('L').resize((40,40)) for f in c.frames]
@@ -295,16 +373,18 @@ def match(first,second,threshold=96.5):
             if min(diff(a[i-5],a[i]),diff(b[j-5],b[j]))<4:continue
             best=score,overlap-j-1,j+1
     if best:return best[1],best[2]
+
+def _shared(first,second,threshold):
     # Economy can share a single frame, with no overlapping motion to align.
     # Require detail and a close RGB match globally and in local regions.
-    if a and len(b)>1 and ImageStat.Stat(a_full[-1]).stddev[0]>=8:
+    if first.frames and len(second.frames)>1 and ImageStat.Stat(first.frames[-1].convert("L")).stddev[0]>=8:
         delta=ImageChops.difference(first.frames[-1],second.frames[0])
         error=max(ImageStat.Stat(delta).mean)
         if error<=3 and 100*(1-error/255)>=threshold:
             regions=delta.resize((12,12),Image.Resampling.BOX)
             if max(high for low,high in regions.getextrema())<=12:
-                return (0,1)
-    return (0,0,min(4,first.count//3,second.count//3))
+                return True
+    return False
 
 def analyze(x,y):
     if os.path.samefile(x,y):raise ValueError('Choose two different videos.')
