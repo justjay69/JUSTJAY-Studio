@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.19 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.20 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -1201,9 +1201,7 @@ def review_takes(w):
         if any(now[k]!=project[k] for k in ('provider','model','prompt','references')):
             return QMessageBox.information(box,'Create changed','Your prompt, model or references changed. Review them in Create before generating.')
         seed=w.fields.get('seed')
-        if isinstance(seed,QLineEdit) and w.provider=='vivix':
-            seed.clear()
-        elif isinstance(seed,QSpinBox) and seed.minimum()<seed.maximum():
+        if isinstance(seed,QSpinBox) and seed.minimum()<seed.maximum():
             value=random.randint(seed.minimum(),seed.maximum()-1)
             seed.setValue(value+(value>=seed.value()))
         w.invalidate()

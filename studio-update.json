@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.10.19",
-  "notes": "Renamed Downloads to Downloader in the toolbar, window and guide. Files still save in the Downloads folder.",
+  "version": "0.10.20",
+  "notes": "Story Studio keeps your Vivix seed when you prepare another take. Clear Seed to return to Random.",
   "files": {
     "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
@@ -16,18 +16,18 @@
     "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "287c491fcc41663009969dd1ffbfcbee34294b89a2760fe1c3340a0abcb2d8a3",
+    "studio.py": "bab09a337a5297124ff07a59d46400b9d7fffa83a445cdcbd494b04303087f3e",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "c2178d879a5967eb80e2ec14226d378f77fd443000e1a73a21bb2ea4617f0f06",
+    "studio_updates.py": "74fa597fe97b57191e7910556753941486ae91c7dcfaf82fda66ddfced3155a3",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "eeacba3038500f312193a9b06ce56fe7929033003c8bc1111ce38c95d18d31d9",
+    "workbench.py": "9a245ec46a96688292c8ba75b2c3d3ceaf5b0860f0120835e14a391845d08d88",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
     "format": 1,
-    "version": "0.10.19",
+    "version": "0.10.20",
     "files": {
       "Images/01-MartLLM-workspace.png": {
         "size": 309542,
@@ -206,8 +206,8 @@
         "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
       },
       "User-Guide.html": {
-        "size": 44435,
-        "sha256": "cf1374bec14c0249da12f8ff0b2c8a7a6835838ec4be3a70437490abc5fe8f0e"
+        "size": 44465,
+        "sha256": "9f4110de3e3a58ebac64bfe2158c8a986ecbc33b24857b4e8ab1a4e03cbd259b"
       },
       "User-Manual.pdf": {
         "size": 5567787,

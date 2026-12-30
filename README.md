@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.10.19 Alpha · AI Creative Workspace for Windows**
+**v0.10.20 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -167,7 +167,7 @@ Use **Prepare in Create** from Story Studio with at least one scene. Standalone 
 
 The percentages estimate visual similarity, motion and brightness from nearby frames. They do not check dialogue, identity or story accuracy. A sustained match takes priority over a fade, with shorter trims favored at similar quality. **Preview join** loops the proposed edit with audio. **Add to Story** appends the selected take after its source. You can still adjust the join in Story Studio.
 
-**Prepare another take** keeps the current prompt and references and varies the seed where supported. Review the settings and confirm generation normally. Local comparison costs no credits.
+**Prepare another take** keeps the current prompt and references. In Vivix, it keeps your seed too. Clear Seed to return to Random. Review the settings and confirm generation normally. Local comparison costs no credits.
 
 ## Story Studio in v0.9.0 Alpha
 
@@ -329,7 +329,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.19 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.20 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 
