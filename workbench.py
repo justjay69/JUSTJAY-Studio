@@ -789,10 +789,14 @@ class Story(QDialog):
             widget=QWidget();settings.addWidget(widget)
             return QHBoxLayout(widget)
         auto=panel()
-        label(auto,'Minimum visual similarity')
+        strategy=QComboBox()
+        strategy.addItems(['Auto','Motion','Nearby','Shared frame'])
+        strategy.setToolTip('Auto tries repeated motion, nearby still frames and a shared endpoint. Active sound limits automatic trims. Manual trims remain available.')
+        auto.addWidget(strategy)
+        label(auto,'Similarity')
         threshold=QDoubleSpinBox();threshold.setRange(90,100);threshold.setDecimals(1)
         threshold.setValue(96.5);threshold.setSuffix('%');auto.addWidget(threshold)
-        threshold.setToolTip('Checks overlapping motion first. A single shared frame requires a close color and detail match.')
+        threshold.setToolTip('Nearby compares up to 12 frames per side. Shared frame checks just the two endpoints.')
         button(auto,'Find match',lambda:choose('Seamless'))
         soft=panel()
         label(soft,'Video and audio overlap')
@@ -859,14 +863,22 @@ class Story(QDialog):
                      'Hard Cut':'Switch directly to the next shot.',
                      'Cinematic Cut':'Open on a detail, then return wide. Position runs from left to right and top to bottom.'}
             if mode=='Seamless':
-                cut=st.match(a,b,threshold.value())
+                limit,method=threshold.value(),strategy.currentText()
+                cut=self.run('Checking picture and sound…',lambda:st.match(a,b,limit,method))
+                if cut is None:
+                    choices[st.mode(edits[i-1])].setChecked(True)
+                    update()
+                    return
                 if st.overlap(cut):
                     choices['Soft Fade'].setChecked(True)
                     fade.setValue(st.overlap(cut))
                     note.setText('No reliable match. Soft Fade suggested. Choose Hard Cut to keep the full duration.')
+                elif not any(cut):
+                    choices['Hard Cut'].setChecked(True)
+                    note.setText('No safe trim found. Keeping both clips in full. Select Seamless to try another search.')
                 elif cut==(0,1):
                     note.setText('Opening frame matches the previous ending. Skipping one frame. Preview motion and dialogue.')
-                else:note.setText('Matching motion found. Preview the cut and check the dialogue.')
+                else:note.setText(f'{method} trims {cut[0]} ending and {cut[1]} opening frames. Preview the action and dialogue.')
             else:note.setText(message[mode])
             for entry,value in zip(controls,cut):entry[-1].setValue(value)
             update()
