@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "version": "0.10.22",
-  "notes": "Story Studio checks for a shared final and first frame before suggesting Soft Fade. Use Review join and select Seamless to recheck saved joins.",
+  "version": "0.10.23",
+  "notes": "Preview Premium video ranges, review original frames and motion, and optionally match scene colors. Story Studio detects repeated footage up to 15 seconds.",
   "files": {
     "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
-    "continuation.py": "a6b0df2768853ee0837dc1b64155866a7b88c50e1a3f5ef4f675a1b44a2a3faf",
+    "continuation.py": "360124888aba13ad0bc91fd985ae1f864e9ee6b3e86fe9f9b7c0957dea22f748",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "c3be6c478965bbab38c9603f6037d5c6fec97da8ccfdcffebe3e60515884dbd0",
     "export_media.py": "8d1ad15f29839a190eb98f5f9400d74f2303193629a633d8518ca392e9c2f737",
@@ -16,18 +16,18 @@
     "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "05c2e888b4e2d5f299d6345065ce54b2cf1d028f91bd7ca25b6de7edd427623e",
+    "studio.py": "cc3a0a3e5ec268fc7b5bf51ad092cd7aa3890fdb8294b4ddcd677796d1ba8864",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "5e7343f9c954be519a0a62832758ebfa861e07d743c15b50d7912e894e8adab9",
+    "studio_updates.py": "052ff386ffc83a19bb1a445702182f844efd422e0e261236081928ced1ce81f2",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "9fb974f6de083a4b9eb0d3a7e44c0143a4aaf6b8a54442cdee0841d60e239196",
+    "workbench.py": "0fde504d5f3eb96393e7dd7f94110ba385c2b004b645a165fff52948c6d22585",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
     "format": 1,
-    "version": "0.10.22",
+    "version": "0.10.23",
     "files": {
       "Images/01-MartLLM-workspace.png": {
         "size": 309542,
@@ -206,8 +206,8 @@
         "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
       },
       "User-Guide.html": {
-        "size": 44673,
-        "sha256": "4a49e68b62cad41c46b9b8628c2a2e288301f1c06d326a8dcea122b2b37eb436"
+        "size": 45347,
+        "sha256": "d2f1c4715d3ff779c87bfc7bc6f70bb5fce8ef3a41519dd26297274faac16a01"
       },
       "User-Manual.pdf": {
         "size": 5567787,

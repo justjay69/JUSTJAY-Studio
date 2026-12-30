@@ -1,6 +1,6 @@
 # JUSTJAY Studio
 
-**v0.10.22 Alpha · AI Creative Workspace for Windows**
+**v0.10.23 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
 
@@ -126,7 +126,7 @@ Continue Video and Story Studio now open in Economy mode using the final frame. 
 
 ## Continue Video in v0.9.9 Alpha
 
-Premium starts with the final second of the source video each time you open Continue Video, including from Story Studio. Increase the reference length up to 15 seconds or the available whole seconds in the clip, whichever is shorter. Economy still uses the final frame.
+Premium starts with the final second. Choose Preview / set range to select up to 15 seconds. Preview selection loops the reference with sound. Use range returns to Continue Video. Reset restores the final second. Ending early changes the reference only. Check Trim end in Review join before exporting. Economy still uses the final frame.
 
 ## Video continuity and Story exports in v0.9.8 Alpha
 
@@ -178,7 +178,7 @@ The percentages estimate visual similarity, motion and brightness from nearby fr
 Launch normally with Start.bat or your Studio shortcut. You can retire the separate Start-Story.bat preview launcher.
 
 1. Choose **Send to Story** on a video, or open **Story Studio** and add clips with matching aspect ratios from Files or Library.
-2. Select a later scene and **Review join**. Seamless looks for matching motion first. If only the opening frame closely matches the previous ending, Studio skips that one frame. Preview the join to check movement and dialogue. For a saved fade, select Seamless again to recheck the join. Soft Fade overlaps picture and sound. Cinematic Cut opens with an adjustable crop. Hard Cut keeps both clips in full. Preview the transition before accepting.
+2. Select a later scene and **Review join**. Seamless looks for matching motion first. If only the opening frame closely matches the previous ending, Studio skips that one frame. Preview the join to check movement and dialogue. For a saved fade, select Seamless again to recheck the join. Double-click a later scene to review its join. Compare original frames shows the untrimmed source images. Turn it off to see your edits. Match color estimates a color correction for the whole incoming scene. Check the result in Preview transition, then choose Accept join and save the story. Story previews and MP4 exports include the correction. Source files stay unchanged. Check motion flags a possible change in movement. Seamless can detect up to 15 seconds of repeated footage. Always check dialogue before accepting trims. Soft Fade overlaps picture and sound. Cinematic Cut opens with an adjustable crop. Hard Cut keeps both clips in full. Preview the transition before accepting.
 3. Use **Master Prompt** for shared details and update **Scene Prompt** for each scene. Choose **Prepare in Create** to combine both fields. For continuations, leave **Replace prompt with editable continuity instructions** checked to include them. Add images, videos and audio under **Story References** or pick them from the Library. Type @ in either prompt to insert a numbered tag or saved Cameo. Expand to review larger thumbnails. Save the story to retain links to your local library. Prepare in Create transfers attachments and adjusts tags for continuation media. Vivix requires Premium for these references. Check model limits and cost before generating. Send the result back to the timeline.
 4. Save a **.jjstory** project to keep your edits. Keep source clips in place. **Preview story** creates a smaller local render. **Export MP4** renders from the originals at 24 fps and adds the result to Generated Media.
 
@@ -333,7 +333,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.22 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.23 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 

@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.22 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.23 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -394,7 +394,7 @@ from workspace import write_json
 import continuation as st
 
 def picture(c,k=0,width=108,height=74):
-    data=c.frames[k].tobytes()
+    data=st.corrected(c.frames[k],c.color).tobytes()
     img=QImage(data,144,144,432,QImage.Format_RGB888)
     factor=min(width/c.size[0],height/c.size[1])
     return QPixmap.fromImage(img).scaled(*(max(1,int(v*factor)) for v in c.size),Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
@@ -615,6 +615,7 @@ class Story(QDialog):
         self.strip.setIconSize(QSize(100,74))
         self.strip.setFixedHeight(126)
         self.strip.currentRowChanged.connect(self.select)
+        self.strip.itemDoubleClicked.connect(lambda _:self.join())
         main.addWidget(self.strip)
         self.finished.connect(lambda _:self.player.stop())
         self.saved=self.record()
@@ -690,6 +691,7 @@ class Story(QDialog):
         ranges=st.spans(self.clips,self.edits)
         for i,(clip,(start,end)) in enumerate(zip(self.clips,ranges)):
             detail='Opening' if i==0 else st.mode(self.edits[i-1])
+            if any(clip.color):detail+=' · Color'
             item=QListWidgetItem(QIcon(picture(clip)),f'Scene {i+1:02}   ·   {(end-start)/24:.2f}s\n{detail}')
             item.setToolTip(str(clip.path));self.strip.addItem(item)
         self.strip.blockSignals(False)
@@ -705,7 +707,10 @@ class Story(QDialog):
             lookup={(str(a.path),str(b.path)):edit for a,b,edit in zip(self.clips,self.clips[1:],self.edits)}
         data=self.run('Finding matching frames between scenes…',lambda:st.sequence(paths,lookup))
         if data is None:return
-        self.clips,self.edits=data;self.draw(index)
+        colors={(a.path,b.path):b.color for a,b in zip(self.clips,self.clips[1:])}
+        self.clips,self.edits=data
+        for a,b in zip(self.clips,self.clips[1:]):b.color=colors.get((a.path,b.path),(0,0,0))
+        self.draw(index)
         return True
     def add(self,paths):
         if paths:
@@ -745,6 +750,8 @@ class Story(QDialog):
         data=self.run('Loading frames…',load_pair)
         if not data:return
         a,b=data
+        a.color=self.clips[i-1].color
+        b.color=self.clips[i].color
         dialog=QDialog(self);dialog.setWindowTitle(f'Review join   /   Scene {i} → {i+1}')
         body=QVBoxLayout(dialog)
         dialog.setMinimumWidth(620)
@@ -763,10 +770,20 @@ class Story(QDialog):
         pair=row(body);controls=[]
         for clip,value,title in zip((a,b),original,('Trim end','Skip start')):
             col=QVBoxLayout();pair.addLayout(col)
-            view=label(col,'');view.setAlignment(Qt.AlignCenter);view.setFixedHeight(202)
+            view=label(col,'');view.setAlignment(Qt.AlignCenter);view.setFixedHeight(184)
             time=label(col,'');spin=QSpinBox();spin.setPrefix(title+'   ');spin.setSuffix(' frames')
             spin.setRange(0,len(clip.frames)-1);spin.setValue(value);col.addWidget(spin)
             controls.append((clip,view,time,spin))
+        options=row(body)
+        color=QCheckBox('Match color')
+        color.setChecked(any(b.color))
+        color.setToolTip('Adjust the entire incoming scene in previews and exports. Original files stay unchanged.')
+        options.addWidget(color)
+        color_info=label(options,'')
+        options.addStretch()
+        original_frames=QCheckBox('Compare original frames')
+        original_frames.setToolTip('Show the untrimmed ending and opening without color adjustment.')
+        options.addWidget(original_frames)
         settings=QStackedWidget();settings.setFixedHeight(88);body.addWidget(settings)
         def panel():
             widget=QWidget();settings.addWidget(widget)
@@ -807,16 +824,30 @@ class Story(QDialog):
             if mode=='Soft Fade':cut+=(fade.value(),)
             if mode=='Cinematic Cut':cut+=(0,)+tuple(n.value() for n in zooms)
             edits[i-1]=cut
+            if color.isChecked():
+                b.color=st.match_color(a.frames[-1-cut[0]],b.frames[cut[1]],a.color)
+                color_info.setText('RGB  '+'  '.join(f'{v:+d}' for v in b.color) if any(b.color) else 'No reliable shift detected')
+            else:
+                b.color=(0,0,0)
+                color_info.clear()
             for j,(c,v,t,n) in enumerate(controls):
                 k=n.value() if j else -1-n.value()
+                if original_frames.isChecked():
+                    from dataclasses import replace
+                    k=0 if j else -1
+                    c=replace(c,color=(0,0,0))
                 pix=picture(c,k,282,192)
-                if j and len(cut)==7:
+                if j and len(cut)==7 and not original_frames.isChecked():
                     cw,ch,x,y=st.crop_rect((pix.width(),pix.height()),cut)
                     pix=pix.copy(x,y,cw,ch).scaled(pix.size(),Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
                 v.setPixmap(pix)
-                t.setText(('First kept' if j else 'Last kept')+f'   {(k if j else c.count+k)/24:.3f} s')
+                caption=('Original opening' if j else 'Original ending') if original_frames.isChecked() else ('First kept' if j else 'Last kept')
+                t.setText(caption+f'   {(k if j else c.count+k)/24:.3f} s')
             total=sum(c.count for c in self.clips)-sum(map(st.loss,edits))
-            decision.setText(f'{sum(cut[:2])} frames trimmed    •    {st.overlap(cut)} frames overlapped')
+            motion=st.join_motion(a,b,cut)
+            hint='Check motion' if motion is not None and motion<35 else ''
+            decision.setText(f'{sum(cut[:2])} frames trimmed    •    {st.overlap(cut)} frames overlapped    {hint}')
+            decision.setToolTip('Motion compares frame changes across the cut. Preview the transition to check movement.')
             summary.setText(f'Join reduction    {st.loss(cut)/24:.3f} s     /     Story length    {total/24:.3f} s')
             try:st.spans(self.clips,edits);valid=True
             except ValueError as exc:valid=False;summary.setText(str(exc))
@@ -840,14 +871,22 @@ class Story(QDialog):
             for entry,value in zip(controls,cut):entry[-1].setValue(value)
             update()
         def loop():
-            path=self.run('Rendering the transition…',lambda:st.render(self.clips,edits,self.root/'Previews',True,i-1))
+            from dataclasses import replace
+            clips=list(self.clips)
+            clips[i]=replace(clips[i],color=b.color)
+            path=self.run('Rendering the transition…',lambda:st.render(clips,edits,self.root/'Previews',True,i-1))
             if not path:return
             play_join(dialog,path,st.mode(edits[i-1]))
+        color.toggled.connect(update)
+        original_frames.toggled.connect(update)
         for name,item in choices.items():item.clicked.connect(lambda checked=False,title=name:choose(title))
         for n in zooms+[fade]+[entry[-1] for entry in controls]:n.valueChanged.connect(update)
         note.setText('Review the current join or choose another transition. Preview loops until you close it.')
         update()
-        if dialog.exec():self.edits=edits;self.draw(i)
+        if dialog.exec():
+            self.clips[i].color=b.color
+            self.edits=edits
+            self.draw(i)
         dialog.deleteLater()
     def export(self,preview):
         if preview and self.cache and self.cache.is_file():
@@ -1039,7 +1078,7 @@ class Story(QDialog):
 
     def record(self):
         return dict(format='justjay-story-1',references=[list(a) for a in self.assets],title=self.title.text(),notes=self.notes.toPlainText(),
-                    action=self.action.toPlainText(),paths=[str(c.path) for c in self.clips],cuts=[list(e) for e in self.edits])
+                    action=self.action.toPlainText(),paths=[str(c.path) for c in self.clips],cuts=[list(e) for e in self.edits],colors=[list(c.color) for c in self.clips])
     def save(self):
         try:
             self.root.mkdir(parents=True,exist_ok=True)
@@ -1069,12 +1108,18 @@ class Story(QDialog):
                     a[0] in ('Image','Video','Audio') and isinstance(a[1],str) for a in assets):
                 raise ValueError('Invalid story references.')
             paths=data['paths'];cuts=data['cuts']
+            colors=data.get('colors',[[0,0,0] for _ in paths])
+            if not isinstance(colors,list) or len(colors)!=len(paths):raise ValueError('Invalid scene colors.')
             if not all(isinstance(data[k],str) for k in ['title','notes','action']):raise ValueError('Invalid text.')
             if len(cuts)!=max(0,len(paths)-1) or not all(st.valid(c) for c in cuts):raise ValueError('Invalid cuts.')
             if not all(Path(p).is_absolute() and Path(p).suffix.lower() in ('.mp4','.mov','.webm') and Path(p).is_file() for p in paths):raise ValueError('Missing source clip. Restore it to its original path.')
             def read():
-                clips=[st.inspect(p,False) for p in paths]
-                for c in clips:c.frames=[c.frames[min(8,len(c.frames)-1)]]
+                clips=[]
+                for path,values in zip(paths,colors):
+                    c=st.inspect(path,False,window=1)
+                    c.color=st.checked_color(values)
+                    c.frames=[c.frames[min(8,len(c.frames)-1)]]
+                    clips.append(c)
                 st.spans(clips,cuts)
                 return clips
             clips=self.run('Restoring scenes…',read)
@@ -1182,7 +1227,7 @@ def review_takes(w):
         if group is not w.take_list or not w.story_ready() or not take.current():
             return QMessageBox.warning(box,'Story Studio','The source or take changed. Prepare the scene again.')
         def prepare():
-            clip=st.inspect(take.path,False)
+            clip=st.inspect(take.path,False,window=1)
             if clip.stamp!=take.signatures[1]:raise ValueError('Take changed. Check the file again.')
             clip.frames=[clip.frames[min(8,len(clip.frames)-1)]]
             clips=page.clips+[clip]
@@ -1514,8 +1559,9 @@ class Cameos:
         return d.exec()==QDialog.Accepted
 
 class TrimVideo(QDialog):
-    def __init__(self,w,path):
+    def __init__(self,w,path,*,tail_range=None):
         super().__init__(w)
+        self.tail_range=tail_range
         self.w=w
         self.path=path
         self.signature=st.stamp(path)
@@ -1529,7 +1575,7 @@ class TrimVideo(QDialog):
         self.resize(min(940,int(area.width()*.9)),min(690,int(area.height()*.9)))
         layout=QVBoxLayout(self)
         header=row(layout)
-        label(header,'Choose the range to keep. The original stays unchanged.').setWordWrap(True)
+        label(header,'Select up to 15 seconds for the video reference. This does not trim your timeline.' if tail_range else 'Choose the range to keep. The original stays unchanged.').setWordWrap(True)
         header.addStretch()
         self.add_trim=QCheckBox('Add copy to Media Library')
         self.add_trim.setChecked(True)
@@ -1586,14 +1632,21 @@ class TrimVideo(QDialog):
         bottom.addStretch()
         self.preview=button(bottom,'Preview selection',self.preview_range)
         button(bottom,'Cancel',self.reject)
-        self.export=button(bottom,'Save trimmed copy…',self.save_copy,True)
+        self.export=button(bottom,'Use range' if tail_range else 'Save trimmed copy…',self.accept if tail_range else self.save_copy,True)
         for b in self.findChildren(QPushButton):b.setAutoDefault(False)
         self.clear_cover()
         self.finished.connect(lambda _:self.player.stop())
         self.player.setSource(QUrl.fromLocalFile(str(path)))
         self.player.play()
         self.player.pause()
-        if 0<w.player.position()<duration*1000:self.player.setPosition(w.player.position())
+        if tail_range:
+            self.setWindowTitle('Premium   /   Preview video reference')
+            self.add_trim.hide()
+            for j in range(covers.count()):
+                widget=covers.itemAt(j).widget()
+                if widget:widget.hide()
+            self.reset()
+        elif 0<w.player.position()<duration*1000:self.player.setPosition(w.player.position())
 
     def cancel_range(self):
         self.range_play=False
@@ -1621,12 +1674,23 @@ class TrimVideo(QDialog):
         self.update_length()
 
     def reset(self):
+        if self.tail_range:
+            self.end.setValue(self.tail_range[1])
+            self.start.setValue(self.tail_range[0])
+            self.adjust(self.start.value())
+            return
         self.end.setValue(self.end.maximum())
         self.start.setValue(0)
         self.adjust(0)
 
     def update_length(self):
         seconds=self.end.value()-self.start.value()
+        if self.tail_range:
+            valid=0<round(seconds,3)<=15
+            self.length.setText(f'Reference {seconds:.3f} s' if valid else 'Select up to 15 seconds')
+            self.preview.setEnabled(valid)
+            self.export.setEnabled(valid)
+            return
         self.length.setText(f'Keep {seconds:.3f} s' if seconds>0 else 'End must follow start')
         self.preview.setEnabled(seconds>0)
         self.trimmed=self.start.value()>0 or self.end.value()<self.end.maximum()
@@ -1661,6 +1725,13 @@ class TrimVideo(QDialog):
 
     def preview_range(self):
         self.player.pause()
+        if self.tail_range:
+            from tempfile import TemporaryDirectory
+            start,end=self.start.value(),self.end.value()
+            with TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                path=run_media_task(self,'Preparing reference preview…',lambda:st.extract(self.path,folder,'video',end-start,end=end))
+                if path:play_join(self,path,'Video reference')
+            return
         self.player.setPosition(round(self.start.value()*1000))
         self.range_play=True
         self.player.play()

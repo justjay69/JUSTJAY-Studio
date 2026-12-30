@@ -463,7 +463,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.22 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.23 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
@@ -2490,14 +2490,41 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             info=QLabel(('Dreamina' if self.provider=='dreamina' else 'Vivix')+' Economy uses a first frame alone. Premium keeps story references. Cancel to revise them before continuing.')
             info.setWordWrap(True)
             layout.addWidget(info)
-        tail=QSpinBox()
-        tail.setRange(1,max(1,min(15,int(duration))))
+        tail_panel=QWidget()
+        tail_row=QHBoxLayout(tail_panel)
+        tail_row.setContentsMargins(0,0,0,0)
+        tail=QDoubleSpinBox()
+        tail.setDecimals(3)
+        tail.setSingleStep(.25)
+        tail.setRange(min(.1,duration),min(15,duration))
         tail.setValue(DEFAULT_TAIL_SECONDS)
-        def update_tail_label(seconds):
-            tail.setSuffix(' second from end' if seconds==1 else ' seconds from end')
-        update_tail_label(tail.value())
-        tail.valueChanged.connect(update_tail_label)
-        layout.addWidget(tail)
+        tail.setSuffix(' s')
+        tail.setAccessibleName('Video reference length')
+        tail_end=duration
+        tail_row.addWidget(tail)
+        bounds=QLabel()
+        tail_row.addWidget(bounds,1)
+        def edit_tail():
+            nonlocal tail_end
+            self.player.pause()
+            try:editor_dialog=workbench.TrimVideo(self,source,tail_range=(max(0,tail_end-tail.value()),tail_end))
+            except Exception as exc:return QMessageBox.warning(d,'Video reference',str(exc))
+            editor_dialog.setParent(d,editor_dialog.windowFlags())
+            if editor_dialog.exec():
+                tail_end=editor_dialog.end.value()
+                tail.setRange(min(.001,tail_end),min(15,tail_end))
+                tail.setValue(round(tail_end-editor_dialog.start.value(),3))
+                refresh()
+            editor_dialog.deleteLater()
+        def reset_tail():
+            nonlocal tail_end
+            tail_end=duration
+            tail.setRange(min(.1,duration),min(15,duration))
+            tail.setValue(DEFAULT_TAIL_SECONDS)
+            refresh()
+        workbench.button(tail_row,'Preview / set range',edit_tail)
+        workbench.button(tail_row,'Reset',reset_tail)
+        layout.addWidget(tail_panel)
         project=source_project(source,self.library,self.output())
         choices,missing,notes=cast_options(project,self.library,self.refs,self.prompt.toPlainText())
         prior=project.get('cameos',{}) if project else self.cameos.state()
@@ -2558,7 +2585,8 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         note=QLabel();note.setWordWrap(True);layout.addWidget(note)
         def refresh(*_):
             premium=method.currentData()=='video'
-            for widget in (tail,cast_source,editor):
+            bounds.setText(f'{max(0,tail_end-tail.value()):.3f} – {tail_end:.3f} s')
+            for widget in (tail_panel,cast_source,editor):
                 widget.setVisible(premium)
             retain.setVisible(premium and bool(fields))
             area.setVisible(premium and bool(fields))
@@ -2573,6 +2601,8 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                 try:
                     v=self.values();e=vivix_estimate(self.current['id'],v['resolution'],v['duration'],sum(check.isChecked() and kind=='Image' for check,kind,_,_ in fields) if retain.isChecked() else 0,self.cfg.get('vivix_pricing',VIVIX_PRICING),min(duration,tail.value()));msg+='\n'+vivix_cost_label(e)
                 except Exception:pass
+            if premium and tail_end<duration-.001:
+                msg+='\nReference ends early. The original timeline stays unchanged. Check Trim end in Review join.'
             note.setText(msg)
         instructions.toggled.connect(refresh)
         for check,*_ in fields:check.toggled.connect(refresh)
@@ -2591,7 +2621,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         selected_cast=[(kind,'Reference',path) for check,kind,n,path in fields if (kind,n) in mapping]
         header=cast_header(editor.toPlainText(),mapping) if mode=='video' else ''
         def work(status):
-            status('Extracting local continuation reference');return extract(source,ROOT/'ContinuationCache',mode,seconds)
+            status('Extracting local continuation reference');return extract(source,ROOT/'ContinuationCache',mode,seconds,end=tail_end)
         def done(path):
             if self.provider!=provider or self.refs!=old or self.prompt.toPlainText()!=oldprompt:
                 self.note('Continuation extracted to '+str(path)+'; workspace changed, add it manually.');return

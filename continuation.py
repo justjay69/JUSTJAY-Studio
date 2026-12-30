@@ -63,7 +63,7 @@ def probe_details(p):
 
 DEFAULT_TAIL_SECONDS = 1
 
-def extract(source,folder,method,seconds=DEFAULT_TAIL_SECONDS):
+def extract(source,folder,method,seconds=DEFAULT_TAIL_SECONDS,*,end=None):
     source=Path(source); duration,video,_=probe(source)
     if not video or duration<=0:raise ValueError('Select a valid video')
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
@@ -73,8 +73,11 @@ def extract(source,folder,method,seconds=DEFAULT_TAIL_SECONDS):
             # Decode the final second and overwrite a single image with each decoded frame.
             run(['-sseof',str(-min(1,duration)),'-i',str(source),'-map','0:v:0','-an','-update','1','-y',str(target)])
         else:
-            seconds=min(float(seconds),duration)
-            run(['-ss',str(max(0,duration-seconds)),'-i',str(source),'-t',str(seconds),'-map','0:v:0','-map','0:a:0?','-c:v','libx264','-preset','fast','-crf','19','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-y',str(target)])
+            end=duration if end is None else float(end)
+            seconds=min(float(seconds),end)
+            if not 0<end<=duration+.001 or not 0<seconds<=15:
+                raise ValueError('Select up to 15 seconds within the video.')
+            run(['-ss',str(max(0,end-seconds)),'-i',str(source),'-t',str(seconds),'-map','0:v:0','-map','0:a:0?','-c:v','libx264','-preset','fast','-crf','19','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-y',str(target)])
         if not target.is_file() or not target.stat().st_size:raise ValueError('No extracted media produced')
         return target
     except Exception:
@@ -192,7 +195,7 @@ from PIL import Image, ImageChops, ImageStat
 from workspace import publish_new, creation_stem
 
 FPS = 24
-WINDOW = 5
+WINDOW = 15
 
 def execute(args, timeout=120):
     result = subprocess.run([ffmpeg(), '-nostdin', '-hide_banner', '-loglevel','error', *args],
@@ -210,12 +213,31 @@ class Clip:
     count: int
     frames: list
     poster: bytes
+    color: tuple = (0,0,0)
+
+def checked_color(values):
+    if not isinstance(values,(list,tuple)) or len(values)!=3 or not all(type(n) is int and abs(n)<=24 for n in values):
+        raise ValueError('Invalid scene color adjustment.')
+    return tuple(values)
+
+def match_color(left,right,previous=(0,0,0)):
+    """Median of regional differences limits the influence of moving subjects."""
+    from statistics import median
+    l,r=[im.resize((12,12),Image.Resampling.BOX) for im in (left,right)]
+    samples=[(a,b) for a,b in zip(l.getdata(),r.getdata())
+             if 30<sum(a)<735 and 30<sum(b)<735 and max(abs(x-y) for x,y in zip(a,b))<55]
+    if len(samples)<36:return (0,0,0)
+    return tuple(max(-24,min(24,round(median(a[i]-b[i] for a,b in samples)+previous[i]))) for i in range(3))
+
+def corrected(img,color):
+    if not any(color):return img
+    return img.point([max(0,min(255,v+n)) for n in checked_color(color) for v in range(256)])
 
 def stamp(p):
     s=p.stat()
     return s.st_size,s.st_mtime_ns
 
-def inspect(path, tail):
+def inspect(path, tail,window=WINDOW):
     path=Path(path).resolve()
     signature=stamp(path)
     duration,video,sound=probe(path)
@@ -224,19 +246,19 @@ def inspect(path, tail):
     import io
     png=execute(['-i',str(path),'-map','0:v:0','-frames:v','1','-c:v','png','-f','image2pipe','-'])
     width,height=Image.open(io.BytesIO(png)).size
-    start=max(0,int(duration)-WINDOW)
+    start=max(0,int(duration)-window)
     # Decode the end for an accurate frame count, even with padded AAC audio.
     def sample(offset):
         raw=execute(['-ss',str(offset),'-i',str(path),'-map','0:v:0','-an',
-            '-vf','fps=24,scale=144:144:flags=area','-frames:v',str((WINDOW+2)*FPS),
+            '-vf','fps=24,scale=144:144:flags=area','-frames:v',str((window+2)*FPS),
             '-pix_fmt','rgb24','-f','rawvideo','-'])
         block=144*144*3
         return [Image.frombytes('RGB',(144,144),raw[i:i+block]) for i in range(0,len(raw),block)]
     end=sample(start)
-    if not end or len(end)>=(WINDOW+2)*FPS:
+    if not end or len(end)>=(window+2)*FPS:
         raise ValueError('Unable to determine the last frame. Check the video duration.')
     count=start*FPS+len(end)
-    frames=end[-WINDOW*FPS:] if tail else (sample(0) if start else end)[:WINDOW*FPS]
+    frames=end[-window*FPS:] if tail else (sample(0) if start else end)[:window*FPS]
     return Clip(path,signature,sound,(width,height),count,frames,png)
 
 def match(first,second,threshold=96.5):
@@ -247,11 +269,21 @@ def match(first,second,threshold=96.5):
     a_full,b_full=[[f.convert('L') for f in clip.frames] for clip in (first,second)]
     def diff(x,y):
         return ImageStat.Stat(ImageChops.difference(x,y)).mean[0]
+    # Longer replays need agreement throughout, not just a similar pose.
+    # Sample before scoring a whole alignment to bound work on long clips.
+    for n in range(min(len(a),len(b)),5*FPS,-1):
+        if any(diff(a[-n+j],b[j])>6 for j in (0,n//4,n//2,3*n//4,n-1)):continue
+        if max(diff(a[-n],a[-n+j]) for j in (n//4,n//2,3*n//4,n-1))<10:continue
+        if sum(diff(a[-n+j],a[-n+j+5])>3 for j in range(0,n-5,6))<4:continue
+        if all(diff(a_full[-n+j],b_full[j])<=min(5,255*(100-threshold)/100)
+               for j in range(n)):
+            return (n//2,n-n//2)
     best=None
-    for overlap in range(10,min(len(a),len(b))+1):
-        scores=[diff(x,y) for x,y in zip(a[-overlap:],b)]
+    for overlap in range(10,min(len(a),len(b),5*FPS)+1):
+        scores=[diff(x,y) for x,y in zip(a[-overlap:],b[:8])]
         # A continuation can branch away before the source ends.
         if sum(scores[:8])/8>13:continue
+        scores.extend(diff(x,y) for x,y in zip(a[-overlap+8:],b[8:overlap]))
         for j in range(5,overlap-2):
             i=len(a)-overlap+j
             window=scores[j-5:j+2]
@@ -285,12 +317,12 @@ def sequence(paths, cuts=None):
     clips=[]
     edits=[]
     for i,path in enumerate(paths):
-        clip=inspect(path,False)
+        key=(str(paths[i-1]),str(path)) if i else None
+        cut=(cuts or {}).get(key)
+        clip=inspect(path,False,window=WINDOW if i and cut is None else 1)
         if i:
             if abs(clip.size[0]*clips[0].size[1]/(clip.size[1]*clips[0].size[0])-1)>.02:
                 raise ValueError('Use clips with the same aspect ratio.')
-            key=(str(paths[i-1]),str(path))
-            cut=(cuts or {}).get(key)
             if cut is None:
                 tail=inspect(paths[i-1],True)
                 cut=match(tail,clip)
@@ -314,7 +346,7 @@ def mode(edit):
 
 def valid(edit):
     if len(edit) not in (2,3,7) or any(type(n)!=int for n in edit):return False
-    if not all(0<=n<120 for n in edit[:2]):return False
+    if not all(0<=n<WINDOW*FPS for n in edit[:2]):return False
     if len(edit)==7:
         _,_,fade,hold,zoom,x,y=edit
         return fade==0 and 1<=hold<=72 and 110<=zoom<=250 and 0<=x<=100 and 0<=y<=100
@@ -366,6 +398,10 @@ def render(clips,edits,folder,preview=False,join=None):
         if stamp(c.path)!=c.stamp:raise ValueError('Source changed. Reopen the story.')
         args+=['-threads','2','-i',str(c.path)]
         base=f'[{i}:v:0]fps=24,trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS'
+        if any(c.color):
+            offsets=checked_color(c.color)
+            lut=':'.join(f'{channel}=val{delta:+d}' for channel,delta in zip('rgb',offsets))
+            base+=f',format=gbrp,lutrgb={lut},format=yuv420p'
         normal=f'scale={w}:{h},setsar=1,format=yuv420p'
         if i and len(edits[i-1])==7:
             edit=edits[i-1]
@@ -450,6 +486,11 @@ def check_take(source,path):
     appearance=[(a.frames[-1].convert('L'),b.frames[0].convert('L'))] if edit==(0,1) else pairs
     similarity=pct([mean(ImageChops.difference(x,y)) for x,y in appearance])
     light=pct([abs(mean(x)-mean(y)) for x,y in appearance])
+    motion=motion_score(pairs)
+    return Take(a.path,b.path,(a.stamp,b.stamp),edit,similarity,motion,light)
+
+def motion_score(pairs):
+    def mean(img):return ImageStat.Stat(img).mean[0]
     # Signed changes distinguish reversed movement from a similar pose.
     # Normalize by actual movement. A static shot versus a moving one
     # should score low even when only a small part of the scene moves.
@@ -460,8 +501,17 @@ def check_take(source,path):
             dy=ImageChops.subtract(b1,b0)
             error+=mean(ImageChops.difference(dx,dy))
             energy+=mean(dx)+mean(dy)
-    motion=100*max(0.,1-error/energy) if energy else 100.
-    return Take(a.path,b.path,(a.stamp,b.stamp),edit,similarity,motion,light)
+    return 100*max(0.,1-error/energy) if energy else 100.
+
+def join_motion(left,right,cut):
+    i=len(left.frames)-1-cut[0]
+    j=cut[1]
+    if i<1 or j+1>=len(right.frames):return None
+    frames=[im.convert('L').resize((48,48)) for im in
+            (left.frames[i-1],left.frames[i],right.frames[j],right.frames[j+1])]
+    if all(ImageStat.Stat(ImageChops.difference(x,y)).mean[0]<1 for x,y in
+           ((frames[0],frames[1]),(frames[2],frames[3]))):return None
+    return motion_score([(frames[0],frames[2]),(frames[1],frames[3])])
 
 def trim_copy(source,folder,name,start,end,signature,*,target=None,cover=None):
     """Export the requested time range without snapping back to a keyframe."""
