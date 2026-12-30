@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "version": "0.10.23",
-  "notes": "Preview Premium video ranges, review original frames and motion, and optionally match scene colors. Story Studio detects repeated footage up to 15 seconds.",
+  "version": "0.10.24",
+  "notes": "Smart Continuation adds Auto, Motion, Nearby and Shared frame searches in Review join. Automatic trims check for active audio and leave manual controls available.",
   "files": {
     "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
-    "continuation.py": "360124888aba13ad0bc91fd985ae1f864e9ee6b3e86fe9f9b7c0957dea22f748",
+    "continuation.py": "9e06489aa78c791f950c96411e254cc80c487e340e0ccbeb3fc970e9a41042ad",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "c3be6c478965bbab38c9603f6037d5c6fec97da8ccfdcffebe3e60515884dbd0",
     "export_media.py": "8d1ad15f29839a190eb98f5f9400d74f2303193629a633d8518ca392e9c2f737",
@@ -16,13 +16,13 @@
     "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "cc3a0a3e5ec268fc7b5bf51ad092cd7aa3890fdb8294b4ddcd677796d1ba8864",
+    "studio.py": "4fbb006bbdf8a38c99694d54fff2102be0f29175fb53d748fec6518972427b21",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "052ff386ffc83a19bb1a445702182f844efd422e0e261236081928ced1ce81f2",
+    "studio_updates.py": "0a0b1307620cf4e4ed96f7c0303609afc9c9d6c6c192407234b03ea872d92132",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "0fde504d5f3eb96393e7dd7f94110ba385c2b004b645a165fff52948c6d22585",
+    "workbench.py": "506e85d590970242d7ddf8e619a3d4a80d8eef4674b507a9855bd96714c7d812",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
