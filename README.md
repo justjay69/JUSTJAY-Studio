@@ -1,8 +1,12 @@
 # JUSTJAY Studio
 
-**v0.10.23 Alpha · AI Creative Workspace for Windows**
+**v0.10.24 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## Smart Continuation in v0.10.24
+
+In Story Studio, choose Review join → Seamless. Auto checks overlapping motion, nearby still frames and shared endpoints. Select Motion, Nearby or Shared frame and click Find match to try one method. Nearby checks up to 12 frames on each side. Active audio limits automatic trimming. Preview quiet speech and important gestures before accepting. Hard Cut keeps both clips in full.
 
 ## Media Library in v0.10.21
 
