@@ -386,12 +386,21 @@ def _shared(first,second,threshold):
                 return True
     return False
 
+# Four frames of picture blend centered on the cut. No audio overlap.
+PICTURE_FADE=(0,0,0,4)
+
+def continuation_join(first,second,threshold=96.5,strategy='Auto'):
+    edit=match(first,second,threshold,strategy)
+    if strategy=='Auto' and edit==(0,0) and min(first.count,second.count)>=6:
+        return PICTURE_FADE
+    return edit
+
 def analyze(x,y):
     if os.path.samefile(x,y):raise ValueError('Choose two different videos.')
     a,b=inspect(x,True),inspect(y,False)
     if abs((a.size[0]*b.size[1])/(a.size[1]*b.size[0])-1)>.02:
         raise ValueError('Choose two videos with matching aspect ratios.')
-    return a,b,match(a,b)
+    return a,b,continuation_join(a,b)
 
 def sequence(paths, cuts=None):
     clips=[]
@@ -419,13 +428,18 @@ def overlap(edit):
 def loss(edit):
     return edit[0]+edit[1]+overlap(edit)
 
+def picture_pad(edit):
+    return 2 if tuple(edit)==PICTURE_FADE else 0
+
 def mode(edit):
+    if picture_pad(edit):return 'Picture Fade'
     if len(edit)==7:return 'Cinematic Cut'
     if overlap(edit):return 'Soft Fade'
     return 'Seamless' if any(edit) else 'Hard Cut'
 
 def valid(edit):
-    if len(edit) not in (2,3,7) or any(type(n)!=int for n in edit):return False
+    if len(edit) not in (2,3,4,7) or any(type(n)!=int for n in edit):return False
+    if len(edit)==4:return tuple(edit)==PICTURE_FADE
     if not all(0<=n<WINDOW*FPS for n in edit[:2]):return False
     if len(edit)==7:
         _,_,fade,hold,zoom,x,y=edit
@@ -446,8 +460,8 @@ def spans(clips,edits):
         start=edits[i-1][1] if i else 0
         end=c.count-(edits[i][0] if i<len(edits) else 0)
         if not 0<=start<end<=c.count:raise ValueError(f'These cuts remove all of scene {i+1}. Shorten a trim.')
-        incoming=overlap(edits[i-1]) if i else 0
-        outgoing=overlap(edits[i]) if i<len(edits) else 0
+        incoming=overlap(edits[i-1])+picture_pad(edits[i-1]) if i else 0
+        outgoing=overlap(edits[i])+picture_pad(edits[i]) if i<len(edits) else 0
         if incoming+outgoing>=end-start:raise ValueError('Reduce fades or trims for scene '+str(i+1))
         if i and len(edits[i-1])==7 and edits[i-1][3]+outgoing>=end-start:
             raise ValueError('Shorten the close-up so there is room to return wide.')
@@ -504,11 +518,16 @@ def render(clips,edits,folder,preview=False,join=None):
     last='v0'
     for i in range(1,len(clips)):
         n=dissolve[i]
-        if n:
-            op=f'xfade=transition=fade:duration={n/24:.9f}:offset={(frames-n)/24:.9f}'
+        # Hold the two edges only under the dissolve. The extra frames cancel
+        # the video overlap, so both scenes retain their original audio timing.
+        pad=picture_pad(edits[i-1])
+        if n or pad:
+            op=f'xfade=transition=fade:duration={(n+2*pad)/24:.9f}:offset={(frames-n-pad)/24:.9f}'
         else:op='concat=n=2:v=1:a=0'
-        graph.append(f'[{last}]fps=24[left{i}]')
-        graph.append(f'[v{i}]fps=24[right{i}]')
+        left_pad=f',tpad=stop_mode=clone:stop={pad}' if pad else ''
+        right_pad=f',tpad=start_mode=clone:start={pad}' if pad else ''
+        graph.append(f'[{last}]fps=24{left_pad}[left{i}]')
+        graph.append(f'[v{i}]fps=24{right_pad}[right{i}]')
         graph.append(f'[left{i}][right{i}]{op}[join{i}]')
         last=f'join{i}'
         frames+=samples[i]//2000-n

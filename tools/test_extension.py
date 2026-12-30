@@ -23,6 +23,9 @@ with tempfile.TemporaryDirectory() as folder:
     # Six seconds of moving replay followed by new material.
     b=st.inspect(original,False)
     b.frames=b.frames[96:]+b.frames[:96]
+    # The fixture has a continuous tone. Protect that audio, then check the visual-only case.
+    assert a.sound and b.sound and st.continuation_join(a,b)==st.PICTURE_FADE
+    a.sound=b.sound=False
     assert st.match(a,b)==(72,72)
     assert st.valid((72,72))
     assert not st.valid((0,361))

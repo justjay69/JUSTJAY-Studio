@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.24 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.25 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -759,7 +759,7 @@ class Story(QDialog):
         methods=row(body)
         group=QButtonGroup(dialog)
         choices={}
-        for title in ('Seamless','Soft Fade','Cinematic Cut','Hard Cut'):
+        for title in ('Seamless','Soft Fade','Cinematic Cut','Hard Cut','Picture Fade'):
             item=QPushButton(title)
             item.setCheckable(True);group.addButton(item);methods.addWidget(item)
             item.setStyleSheet('QPushButton:checked {background:#6342b6;border:1px solid #b398ff;font-weight:bold}')
@@ -812,6 +812,7 @@ class Story(QDialog):
             if zooms:n.setSuffix('%')
             sub.addWidget(n);zooms.append(n)
         label(panel(),'Both clips keep every frame. Use Seamless to trim manually.')
+        label(panel(),'Blend four video frames while keeping both audio tracks in sequence at full length.')
         decision=label(body,'','color:#bcabff')
         summary=label(body,'','color:#84e0cf;font-weight:bold')
         actions=row(body)
@@ -823,8 +824,9 @@ class Story(QDialog):
         def update():
             mode=group.checkedButton().text()
             settings.setCurrentIndex(list(choices).index(mode))
-            for entry in controls:entry[-1].setEnabled(mode!='Hard Cut')
+            for entry in controls:entry[-1].setEnabled(mode not in ('Hard Cut','Picture Fade'))
             cut=tuple(entry[-1].value() for entry in controls)
+            if mode=='Picture Fade':cut=st.PICTURE_FADE
             if mode=='Soft Fade':cut+=(fade.value(),)
             if mode=='Cinematic Cut':cut+=(0,)+tuple(n.value() for n in zooms)
             edits[i-1]=cut
@@ -850,7 +852,7 @@ class Story(QDialog):
             total=sum(c.count for c in self.clips)-sum(map(st.loss,edits))
             motion=st.join_motion(a,b,cut)
             hint='Check motion' if motion is not None and motion<35 else ''
-            decision.setText(f'{sum(cut[:2])} frames trimmed    •    {st.overlap(cut)} frames overlapped    {hint}')
+            decision.setText('4 frames blended   •   Full audio timing' if st.picture_pad(cut) else f'{sum(cut[:2])} frames trimmed    •    {st.overlap(cut)} frames overlapped    {hint}')
             decision.setToolTip('Motion compares frame changes across the cut. Preview the transition to check movement.')
             summary.setText(f'Join reduction    {st.loss(cut)/24:.3f} s     /     Story length    {total/24:.3f} s')
             try:st.spans(self.clips,edits);valid=True
@@ -860,16 +862,20 @@ class Story(QDialog):
             choices[mode].setChecked(True)
             cut=(0,0)
             message={'Soft Fade':'Blend picture and sound. Four frames is about 0.17 seconds.',
+                     'Picture Fade':'Blend the picture only. Preview movement and listen for a change in room tone.',
                      'Hard Cut':'Switch directly to the next shot.',
                      'Cinematic Cut':'Open on a detail, then return wide. Position runs from left to right and top to bottom.'}
             if mode=='Seamless':
                 limit,method=threshold.value(),strategy.currentText()
-                cut=self.run('Checking picture and sound…',lambda:st.match(a,b,limit,method))
+                cut=self.run('Checking picture and sound…',lambda:st.continuation_join(a,b,limit,method))
                 if cut is None:
                     choices[st.mode(edits[i-1])].setChecked(True)
                     update()
                     return
-                if st.overlap(cut):
+                if st.picture_pad(cut):
+                    choices['Picture Fade'].setChecked(True)
+                    note.setText('No safe audio overlap found. Picture Fade keeps both clips at full length.')
+                elif st.overlap(cut):
                     choices['Soft Fade'].setChecked(True)
                     fade.setValue(st.overlap(cut))
                     note.setText('No reliable match. Soft Fade suggested. Choose Hard Cut to keep the full duration.')
@@ -1204,7 +1210,7 @@ def review_takes(w):
     box.resize(850,390)
     col=QVBoxLayout(box)
     label(col,f'Continue scene {len(page.clips)}   ·   {w.take_clip.path.name}','font-size:17px;font-weight:bold')
-    label(col,'Scores estimate visual continuity near the cut. Preview the join to check dialogue and timing.')
+    label(col,'Scores describe the suggested cut. Choose a join below and preview it before adding the take.')
     table=QTableWidget(len(group),6)
     col.addWidget(table,1)
     table.setHorizontalHeaderLabels(['Take','Visual','Motion','Light','Time lost','Join'])
@@ -1229,6 +1235,33 @@ def review_takes(w):
             table.setItem(i,j,item)
     label(col,'★  Suggested take   ·   Other videos stay in your library.' if group else
           'Ready for your next scene. Generate in Create to compare takes here.')
+    options=row(col)
+    label(options,'Join')
+    selector=QComboBox()
+    selector.addItems(['Suggested','Picture Fade','Soft Fade','Hard Cut'])
+    options.addWidget(selector)
+    reason=label(options,'')
+    reason.setWordWrap(True)
+    options.setStretchFactor(reason,1)
+    overrides={}
+    def chosen(index):
+        take=ranked[index][1][0]
+        return (take.edit,st.PICTURE_FADE,(0,0,4),(0,0))[overrides.get(index,0)]
+    def change_join(choice):
+        index=table.currentRow()
+        if index<0:return
+        overrides[index]=choice
+        edit=chosen(index)
+        table.item(index,4).setText(f'{st.loss(edit)/st.FPS:.2f} s')
+        table.item(index,5).setText(st.mode(edit))
+        reasons={'Picture Fade':'Blend the picture only. Keep full audio timing.',
+                 'Soft Fade':'Overlap picture and sound. Listen for clipped dialogue.',
+                 'Hard Cut':'Keep both clips in full with an immediate switch.',
+                 'Seamless':'Trim matching footage. Check motion and dialogue.'}
+        hint=reasons.get(st.mode(edit),'')
+        if choice==0 and st.picture_pad(edit):hint='No safe audio overlap found. '+hint
+        reason.setText(hint)
+    selector.currentIndexChanged.connect(change_join)
     bar=row(col)
     def stop():
         if group is w.take_list:w.end_takes()
@@ -1236,6 +1269,7 @@ def review_takes(w):
     def apply(preview):
         if table.currentRow()<0:return
         take=ranked[table.currentRow()][1][0]
+        edit=chosen(table.currentRow())
         if group is not w.take_list or not w.story_ready() or not take.current():
             return QMessageBox.warning(box,'Story Studio','The source or take changed. Prepare the scene again.')
         def prepare():
@@ -1243,13 +1277,13 @@ def review_takes(w):
             if clip.stamp!=take.signatures[1]:raise ValueError('Take changed. Check the file again.')
             clip.frames=[clip.frames[min(8,len(clip.frames)-1)]]
             clips=page.clips+[clip]
-            edits=page.edits+[take.edit]
+            edits=page.edits+[edit]
             st.spans(clips,edits)
             if preview:return st.render(clips,edits,page.root/'Previews',True,len(edits)-1)
             return clips,edits
         result=Story.run(box,'Preparing join…',prepare)
         if result is None:return
-        if preview:return play_join(box,result,st.mode(take.edit))
+        if preview:return play_join(box,result,st.mode(edit))
         page.clips,page.edits=result
         page.draw(len(page.clips)-1)
         box.accept()
@@ -1274,7 +1308,12 @@ def review_takes(w):
     def selection():
         i=table.currentRow()
         valid=i>=0 and ranked[i][1][0].current()
-        for b in (view,add,retry_button):b.setEnabled(valid and not w.active_job)
+        selector.blockSignals(True)
+        selector.setCurrentIndex(overrides.get(i,0))
+        selector.blockSignals(False)
+        if valid:change_join(selector.currentIndex())
+        else:reason.clear()
+        for b in (view,add,retry_button,selector):b.setEnabled(valid and not w.active_job)
     table.currentCellChanged.connect(lambda *_:selection())
     if best is not None:table.selectRow(best)
     selection()

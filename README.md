@@ -1,8 +1,12 @@
 # JUSTJAY Studio
 
-**v0.10.24 Alpha · AI Creative Workspace for Windows**
+**v0.10.25 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## Continuation joins in v0.10.25
+
+Use the Join menu in Take Manager to preview a different transition without generating again. Picture Fade blends four video frames while keeping both clips and their audio at full length. Auto suggests it for continuations when no safe trim or audio overlap is available. Soft Fade overlaps picture and audio. Hard Cut switches instantly. To change an existing join, double-click the incoming scene and select Picture Fade.
 
 ## Smart Continuation in v0.10.24
 
@@ -337,7 +341,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.23 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.25 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 
