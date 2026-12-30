@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "0.10.20",
-  "notes": "Story Studio keeps your Vivix seed when you prepare another take. Clear Seed to return to Random.",
+  "version": "0.10.21",
+  "notes": "Media Library loads visible thumbnails first and calculates storage totals in the background.",
   "files": {
     "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
     "continuation.py": "fd94c4909c0c11c7b898b7e15c623f9a33de93289d2c06987ac6c3ef56fa2f5a",
@@ -16,13 +16,13 @@
     "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "bab09a337a5297124ff07a59d46400b9d7fffa83a445cdcbd494b04303087f3e",
+    "studio.py": "ff8769f10bcae753658b59006474ff89749c02434fd4bc72c32ee0d4eb9c7b81",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "74fa597fe97b57191e7910556753941486ae91c7dcfaf82fda66ddfced3155a3",
+    "studio_updates.py": "1a974fa557a308586bcce42130425f8747d10d5dbebf7faa7ca28b6abb066414",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "9a245ec46a96688292c8ba75b2c3d3ceaf5b0860f0120835e14a391845d08d88",
+    "workbench.py": "5e712b2e324c684a3aab4a1c34217ef070aa7c868d93a15bc65dbe511dbaa9b0",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {

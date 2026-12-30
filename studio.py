@@ -463,7 +463,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.20 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.21 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
@@ -1803,7 +1803,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         thumbs=VideoThumbnails(self.library.root/'Thumbnails',d)
         audio_thumbs=AudioThumbnails(thumbs,d)
         # Explicit geometry avoids Qt's cached/default item size clipping thumbnails.
-        grid.setWordWrap(False);grid.setUniformItemSizes(False);grid.setSpacing(6)
+        grid.setWordWrap(False);grid.setUniformItemSizes(True);grid.setSpacing(6)
         grid.setMovement(QListView.Static)
         grid.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         class LibraryTileDelegate(QStyledItemDelegate):
@@ -1830,6 +1830,8 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                     painter.setFont(option.font)
                     metrics=option.fontMetrics; line=metrics.lineSpacing()
                     icon=index.data(Qt.DecorationRole)
+                    if not icon and option.rect.intersects(grid.viewport().rect()):
+                        request_tile(index.row())
                     text=str(index.data(Qt.DisplayRole) or '').split('\n',1)
                     name=text[0]; kind=text[1] if len(text)>1 else ''
                     size=grid.iconSize()
@@ -1856,19 +1858,67 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if not cached:
                 item.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay));thumbs.request(p);return
             path,ms=cached; pix=QPixmap(str(path)).scaled(grid.iconSize(),Qt.KeepAspectRatio,Qt.SmoothTransformation)
-            if pix.isNull():return
+            if pix.isNull():return item.setIcon(fallback)
             painter=QPainter(pix);painter.fillRect(0,max(0,pix.height()-24),pix.width(),24,QColor(0,0,0,190));painter.setPen(QColor('white'));painter.drawText(5,pix.height()-7,f'▶  {ms//60000}:{ms//1000%60:02d}');painter.end();item.setIcon(QIcon(pix))
+        # Workers only handle files and QImages. Apply results on the GUI thread.
+        workers=ThreadPoolExecutor(max_workers=3)
+        pending={}
+        loading={}
+        rows=[]
+        by_path={}
+        tick=QTimer(d)
+        tick.setInterval(12)
+        fallback=self.style().standardIcon(QStyle.SP_FileIcon)
+        def request_tile(row):
+            if row not in loading and row not in pending:
+                pending[row]=None
+                if not tick.isActive():tick.start()
+        def read_tile(path,size):
+            reader=QImageReader(str(path))
+            reader.setAutoTransform(True)
+            original=reader.size()
+            if original.isValid():
+                original.scale(size,Qt.KeepAspectRatio)
+                reader.setScaledSize(original)
+            return reader.read()
         def thumb_ready(path):
-            assets={a['id']:a for a in self.library.items}
-            for i in range(grid.count()):
-                item=grid.item(i)
-                a=assets.get(item.data(Qt.UserRole))
-                if a and str(self.library.path(a))==path:
-                    if a['kind']=='Audio':item.setIcon(QIcon(audio_thumbs.tile(path)))
-                    elif a['kind']=='Video':video_icon(item,Path(path))
+            for row in by_path.get(str(path),()):
+                kind,p=rows[row]
+                item=grid.item(row)
+                if kind=='Audio':item.setIcon(QIcon(audio_thumbs.tile(p)))
+                elif kind=='Video':video_icon(item,p)
+        def pump():
+            nonlocal totals,sizing
+            if sizing is not None and sizing.done():
+                totals=sizing.result()
+                sizing=None
+                storage_update()
+            for row,future in list(loading.items()):
+                if future.done():
+                    del loading[row]
+                    img=future.result()
+                    grid.item(row).setIcon(fallback if img.isNull() else QIcon(QPixmap.fromImage(img)))
+            for row in list(pending)[:8]:
+                if len(loading)>=2:break
+                del pending[row]
+                item=grid.item(row)
+                if not grid.visualItemRect(item).intersects(grid.viewport().rect()):continue
+                kind,path=rows[row]
+                if kind=='Image':loading[row]=workers.submit(read_tile,path,grid.iconSize())
+                elif kind=='Video':video_icon(item,path)
+                elif kind=='Audio':item.setIcon(QIcon(audio_thumbs.tile(path)))
+                else:item.setIcon(fallback)
+            if not pending and not loading and sizing is None:tick.stop()
+        tick.timeout.connect(pump)
         audio_thumbs.ready.connect(thumbs.ready.emit)
         thumbs.ready.connect(thumb_ready)
         def refresh():
+            # Discard stale row numbers on search, filter or layout changes.
+            pending.clear()
+            for future in loading.values():future.cancel()
+            loading.clear()
+            rows.clear()
+            by_path.clear()
             rebuild_categories();grid.clear();q=search.text().lower();mode,cat=current_filter()
             for a in sorted(self.library.items,key=lambda a:a.get('created',''),reverse=True):
                 if bool(a.get('trashed'))!=(mode=='trash'):continue
@@ -1884,17 +1934,13 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                 if mode=='category' and cat!=a['category']:continue
                 if q not in (a['name']+' '+a['description']+' '+a['category']).lower():continue
                 item=QListWidgetItem(('★ ' if a['favorite'] else '')+(a['name'] if len(a['name'])<=30 else a['name'][:27]+'…')+'\n'+a['kind']);item.setData(Qt.UserRole,a['id']);item.setToolTip(a['name']+'\n'+(a['description'] or a['original']));p=self.library.path(a)
-                if a['kind']=='Image':
-                    reader=QImageReader(str(p));reader.setAutoTransform(True);size=reader.size()
-                    if size.isValid():size.scale(grid.iconSize(),Qt.KeepAspectRatio);reader.setScaledSize(size)
-                    img=reader.read()
-                    item.setIcon(self.style().standardIcon(QStyle.SP_FileIcon) if img.isNull() else QIcon(QPixmap.fromImage(img)))
-                elif a['kind']=='Video':video_icon(item,p)
-                elif a['kind']=='Audio':item.setIcon(QIcon(audio_thumbs.tile(p)))
-                else:item.setIcon(self.style().standardIcon(QStyle.SP_FileIcon))
+                if a['kind'] in ('Audio','Video'):by_path.setdefault(str(p),[]).append(len(rows))
+                rows.append((a['kind'],p))
                 grid.addItem(item)
-            storage_update()
-        def selected():return [a for a in self.library.items if a['id'] in {i.data(Qt.UserRole) for i in grid.selectedItems()}]
+            update_totals()
+        def selected():
+            ids={i.data(Qt.UserRole) for i in grid.selectedItems()}
+            return [a for a in self.library.items if a['id'] in ids] if ids else []
         def use():
             items=selected()
             if any(a.get('trashed') for a in items):return QMessageBox.information(d,'Trash','Restore assets before using them as references.')
@@ -2024,9 +2070,32 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         for label,fn in [('Delete selected',trash_selected),('Restore from Trash',restore_trash),('Empty Trash',empty_trash)]:
             b=QPushButton(label);b.clicked.connect(fn);cleanup.addWidget(b)
         storage=QLabel();l.addWidget(storage)
+        totals=sizing=snapshot=None
+        def measure(files):
+            total=trash=0
+            for path,trashed in files:
+                try:size=path.stat().st_size
+                except OSError:continue
+                total+=size
+                if trashed:trash+=size
+            return total,trash
+        def update_totals():
+            nonlocal snapshot,sizing,totals
+            files=[(self.library.path(a),bool(a.get('trashed'))) for a in self.library.items]
+            if files!=snapshot:
+                snapshot=files
+                if sizing is not None:sizing.cancel()
+                totals=None
+                sizing=workers.submit(measure,files)
+                tick.start()
+            storage_update()
         def storage_update():
-            total=self.library.size(self.library.items);trash=self.library.size([a for a in self.library.items if a.get('trashed')]);chosen=self.library.size(selected())
-            storage.setText(f'Library media: {total/1048576:.2f} MiB  |  Trash: {trash/1048576:.2f} MiB  |  Selected: {chosen/1048576:.2f} MiB')
+            chosen=self.library.size(selected())
+            summary='Calculating library size…'
+            if totals is not None:
+                total,trash=totals
+                summary=f'Library media: {total/1048576:.2f} MiB  |  Trash: {trash/1048576:.2f} MiB'
+            storage.setText(f'{summary}  |  Selected: {chosen/1048576:.2f} MiB')
         grid.itemSelectionChanged.connect(storage_update)
         shortcut=QShortcut(QKeySequence('Delete'),grid);shortcut.setContext(Qt.WidgetWithChildrenShortcut);shortcut.activated.connect(trash_selected)
         view=QComboBox();view.addItems(['Grid','List']);controls.addWidget(view);view.currentIndexChanged.connect(lambda i:(grid.setViewMode(QListView.ListMode if i else QListView.IconMode),resize_icons(sizes.currentIndex())))
@@ -2044,7 +2113,21 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         for label,fn in [('Import',import_files),('Edit details',edit),('Categorize',bulk_category),('Toggle favorite',favorite),('Hide',remove_assets),('Unhide',unhide),('Close',d.reject)]:
             b=QPushButton(label);b.clicked.connect(fn);row.addWidget(b)
         alpha_ui.inspector(body,grid,self.library,thumbs,use,preview,replacing)
-        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing or story_add else preview());view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))));resize_icons(sizes.currentIndex());d.exec();self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex());save(self.cfg);audio_thumbs.close();thumbs.close();d.deleteLater()
+        search.textChanged.connect(refresh);filters.currentItemChanged.connect(lambda *_:refresh());kinds.currentIndexChanged.connect(refresh);grid.itemDoubleClicked.connect(lambda _:use() if replacing or story_add else preview());view.blockSignals(True);sizes.blockSignals(True);view.setCurrentIndex(1 if self.cfg.get('library_view')==1 else 0);sizes.setCurrentIndex(max(0,min(2,int(self.cfg.get('library_size',0)))))
+        view.blockSignals(False)
+        sizes.blockSignals(False)
+        grid.setViewMode(QListView.ListMode if view.currentIndex() else QListView.IconMode)
+        resize_icons(sizes.currentIndex())
+        try:
+            d.exec()
+            self.cfg.update(library_view=view.currentIndex(),library_size=sizes.currentIndex())
+            save(self.cfg)
+        finally:
+            tick.stop()
+            workers.shutdown(wait=False,cancel_futures=True)
+            audio_thumbs.close()
+            thumbs.close()
+            d.deleteLater()
     def history_dialog(self):
         d=QDialog(self);d.setWindowTitle('JUSTJAY / GENERATION HISTORY');d.resize(950,650);l=QVBoxLayout(d);search=QLineEdit();search.setPlaceholderText('Search creation name, model or prompt');l.addWidget(search)
         table=QTableWidget(0,6);table.setHorizontalHeaderLabels(['Date','Model','Status','Cost (USD / credits)','Prompt','Output']);table.setSelectionBehavior(QAbstractItemView.SelectRows);table.setSelectionMode(QAbstractItemView.SingleSelection);table.setEditTriggers(QAbstractItemView.NoEditTriggers);table.horizontalHeader().setStretchLastSection(True);l.addWidget(table,1)
