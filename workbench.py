@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.21 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.22 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -775,7 +775,7 @@ class Story(QDialog):
         label(auto,'Minimum visual similarity')
         threshold=QDoubleSpinBox();threshold.setRange(90,100);threshold.setDecimals(1)
         threshold.setValue(96.5);threshold.setSuffix('%');auto.addWidget(threshold)
-        threshold.setToolTip('Brightness similarity across nearby frames. Motion and alignment checks also apply.')
+        threshold.setToolTip('Checks overlapping motion first. A single shared frame requires a close color and detail match.')
         button(auto,'Find match',lambda:choose('Seamless'))
         soft=panel()
         label(soft,'Video and audio overlap')
@@ -833,6 +833,8 @@ class Story(QDialog):
                     choices['Soft Fade'].setChecked(True)
                     fade.setValue(st.overlap(cut))
                     note.setText('No reliable match. Soft Fade suggested. Choose Hard Cut to keep the full duration.')
+                elif cut==(0,1):
+                    note.setText('Opening frame matches the previous ending. Skipping one frame. Preview motion and dialogue.')
                 else:note.setText('Matching motion found. Preview the cut and check the dialogue.')
             else:note.setText(message[mode])
             for entry,value in zip(controls,cut):entry[-1].setValue(value)

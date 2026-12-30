@@ -262,7 +262,17 @@ def match(first,second,threshold=96.5):
             if best and score>=best[0]-(.15 if overlap>sum(best[1:]) else 0):continue
             if min(diff(a[i-5],a[i]),diff(b[j-5],b[j]))<4:continue
             best=score,overlap-j-1,j+1
-    return (best[1],best[2]) if best else (0,0,min(4,first.count//3,second.count//3))
+    if best:return best[1],best[2]
+    # Economy can share a single frame, with no overlapping motion to align.
+    # Require detail and a close RGB match globally and in local regions.
+    if a and len(b)>1 and ImageStat.Stat(a_full[-1]).stddev[0]>=8:
+        delta=ImageChops.difference(first.frames[-1],second.frames[0])
+        error=max(ImageStat.Stat(delta).mean)
+        if error<=3 and 100*(1-error/255)>=threshold:
+            regions=delta.resize((12,12),Image.Resampling.BOX)
+            if max(high for low,high in regions.getextrema())<=12:
+                return (0,1)
+    return (0,0,min(4,first.count//3,second.count//3))
 
 def analyze(x,y):
     if os.path.samefile(x,y):raise ValueError('Choose two different videos.')
@@ -435,8 +445,11 @@ def check_take(source,path):
         pairs=[(a.frames[i+k].convert('L'),b.frames[j+k].convert('L')) for k in range(start,end)]
     def mean(img):return ImageStat.Stat(img).mean[0]
     def pct(errors):return 0. if not errors else max(0.,100*(1-sum(errors)/(255*len(errors))))
-    similarity=pct([mean(ImageChops.difference(x,y)) for x,y in pairs])
-    light=pct([abs(mean(x)-mean(y)) for x,y in pairs])
+    # For a single shared frame, compare the actual boundary for appearance.
+    # Keep both adjacent frame changes for the independent motion estimate.
+    appearance=[(a.frames[-1].convert('L'),b.frames[0].convert('L'))] if edit==(0,1) else pairs
+    similarity=pct([mean(ImageChops.difference(x,y)) for x,y in appearance])
+    light=pct([abs(mean(x)-mean(y)) for x,y in appearance])
     # Signed changes distinguish reversed movement from a similar pose.
     # Normalize by actual movement. A static shot versus a moving one
     # should score low even when only a small part of the scene moves.
