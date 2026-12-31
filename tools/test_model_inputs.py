@@ -76,3 +76,58 @@ def run(d):
 with patch.object(QDialog,'exec',run):
     alpha_ui.browse(w,{},studio.model_type,studio.rate,studio.model_mode,studio.audio_match)
 print('Model input checks passed')
+
+# Use the same database through a weekly refresh, restart and explicit recheck.
+from tempfile import TemporaryDirectory
+import time
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    for provider,field in [('kinovi','jsonSchema'),('mart','parameters')]:
+        def reopen():return picker.ModelStore(root,provider,'stub')
+        store=reopen()
+        assert not store.details
+        old=time.time()-8*86400
+        assert store.save(w.models,True,old)
+        store=reopen()
+        assert not store.fresh()
+        detail={field:model('d',input_images=many)['parameters']}
+        store.save_detail('d',detail,old)
+        assert store.details['d']==detail
+        now=time.time()
+        assert store.save(w.models,True,now)
+        store.save_detail('d',{},old)
+        store=reopen()
+        assert store.fresh() and store.details['d']==detail
+        assert not picker.ModelStore(root,provider,'other').details
+    w.catalogs['mart']=store
+    w.model_cache=store.details
+    calls.clear()
+    def recheck(p,m,key,store,stamp):
+        calls.append(m['id'])
+        if len(calls)==1:raise OSError('offline')
+        data=model('d',image_url=single)
+        store.save_detail('d',data,stamp)
+        return None,data,stamp
+    w.fetch_duration_limit=recheck
+    def again(d):
+        d.show()
+        app.processEvents()
+        tree=d.findChild(QTreeWidget)
+        row=next(tree.topLevelItem(i) for i in range(tree.topLevelItemCount())
+                 if tree.topLevelItem(i).model_key==('mart','d'))
+        tree.setCurrentItem(row)
+        assert row.text(6)=='Up to 5' and not calls
+        for count,expected in enumerate(['Up to 5','Up to 1'],1):
+            next(b for b in d.findChildren(QPushButton) if b.text()=='Recheck model inputs').click()
+            for _ in range(100):
+                time.sleep(.025)
+                app.processEvents()
+                if tree.currentItem().text(6)!="…":break
+            assert calls==['d']*count
+            assert tree.currentItem().text(6)==expected,(count,tree.currentItem().model_key,tree.currentItem().text(6),store.details)
+            assert picker.reference_info('mart',model('d'),reopen().details['d'],False)[1]==expected
+        d.reject()
+    w.cfg={'model_picker_type':'Image'}
+    with patch.object(QDialog,'exec',again):
+        alpha_ui.browse(w,{},studio.model_type,studio.rate,studio.model_mode,studio.audio_match)
+print('Model persistence, isolation and manual recheck passed')

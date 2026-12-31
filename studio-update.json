@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "version": "0.10.27",
-  "notes": "Seamless checks brightness and color before matching frames. Review automatic color in Take Manager and Review join.",
+  "version": "0.10.28",
+  "notes": "Remember checked MartLLM and Kinovi model inputs across restarts and catalog refreshes. Recheck individual models on demand.",
   "files": {
-    "alpha_ui.py": "39385d9d5eb1f072c1d3bcf0603c9049b6b98037454f5e98ceba30d43be737ab",
+    "alpha_ui.py": "69e88dbb97a193aa252506004936f5802c50494bdd1eba7eed8cc6f6cf8de368",
     "continuation.py": "0478abb6e51252d506bb1f8b4059c8a1bdb988636b85cdfc243a2298761bfd15",
     "creative_defaults.py": "daf2ba67d0bd2d33550334eb90a16db10dd931f978c07aa72471a7fc2009feb1",
     "duration_settings.py": "c3be6c478965bbab38c9603f6037d5c6fec97da8ccfdcffebe3e60515884dbd0",
@@ -13,21 +13,21 @@
     "kinovi_ui.py": "9d16bf3da35732ab6481c83f64de3c3506c9aa8d50112fcdcc0e00d9297871ad",
     "modern_ui.py": "a558986cc632bf33c036abe9ffe95355d453e89090db1447fd0f7e3848365fb2",
     "optimization.py": "75e142be53d515a33f5c5cd60e4b9938125400d883ef3d1e0aa864c07d684a3d",
-    "picker.py": "81d4e3289e59275c35d2cd6f33f55133ec13eff81505ee0ea3647d884fe5462a",
+    "picker.py": "2e5be4765bafee1db5cd7c4162d28c978a417da2bfddf33746d667f849b9528f",
     "reference_thumbnails.py": "9577a69505a4b5925dcaf50f8097b109a4db2f2ebf74410853e8af8b36cd7964",
     "spending.py": "49a821e286de51bae15ba4650a806d9c27abc781098435870fb01065f3020fb1",
-    "studio.py": "ee39aa0dd55d094ef71d1b2c80ba6f30a004e0459351e8aa677459de8562a9c5",
+    "studio.py": "a20a1768b24b238254cb89a69b1f44d1cdc89fa9d709762959b1e342a0af50eb",
     "studio_caption.py": "310595f027d1de2bd252d4e847e32892be62729a2e503feed6c5724474555b13",
-    "studio_updates.py": "63d56e40fda34a3b2845d3d3d361ee3a9d2b44ec720b53bfe0e2c4694660ccc5",
+    "studio_updates.py": "10f39ac42b2d1fac1dec6b60d8bbe61700bd359308dae578461e2752e722a21e",
     "thumbnails.py": "459503df46187748a351308ea368d44dea9956813157089aed502c5ab4c8668c",
     "vivix.py": "761cb8c0bd9b5d3ea697727f2f2f089889a5f8a4d0a5701b095808eaef078863",
     "vivix_pricing.py": "82a927476fc44eecb5fc7b78a8f9d5a4c2327b7338af2946ae0efba7e862fd8d",
-    "workbench.py": "8cfa5f3e2c1f4c8ddf1dfbe880dc7bb8e91680825aafa7c5b7e3d76e6e489fd1",
+    "workbench.py": "a1e7f40cf2899a49028a2f33512cf5c5274e22207328774c8cddabc96b626732",
     "workspace.py": "20b8727b0978292aaf0c16b7f153ff86aa2a2cafa0371ab5255988ea272e318a"
   },
   "docs": {
     "format": 1,
-    "version": "0.10.27",
+    "version": "0.10.28",
     "files": {
       "Images/01-MartLLM-workspace.png": {
         "size": 309542,
@@ -206,8 +206,8 @@
         "sha256": "21da4e43b1c6cbd42c40fb0572bd91258a008b022897113c11149513e0225671"
       },
       "User-Guide.html": {
-        "size": 46629,
-        "sha256": "ca527567c394d7d54086d20387a58630bdfaaffef937dae1b2328a87d07962ee"
+        "size": 46827,
+        "sha256": "55fac23241f2fdaf2e950914fb4f96873aef95dcb29d8618bbbdfb986a26485e"
       },
       "User-Manual.pdf": {
         "size": 5567787,

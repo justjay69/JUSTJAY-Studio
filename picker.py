@@ -126,7 +126,7 @@ def setup(o,l,mr):
 
 
 class ModelStore:
-    """One catalog timestamp per account. Rate updates never extend its life."""
+    """Catalogs expire weekly. Checked model settings stay scoped to the account."""
     week = 7 * 86400
 
     def __init__(self, root, provider, key):
@@ -191,7 +191,8 @@ class ModelStore:
                 if full:
                     if self.provider in ('mart','kinovi'):
                         self.write_limits(db,self.read_limits(rows,{}))
-                    db.execute('DELETE FROM details WHERE scope=?',(self.scope,))
+                    # A catalog refresh only lists models and rates. Keep per-model
+                    # details even if a model temporarily disappears from the list.
                     db.execute('INSERT OR REPLACE INTO catalogs VALUES(?,?,?)',(self.scope,stamp,json.dumps(rows)))
                 else:
                     db.execute('UPDATE catalogs SET rows=? WHERE scope=? AND stamp=?',(json.dumps(rows),self.scope,stamp))
@@ -209,6 +210,9 @@ class ModelStore:
                     value=self.read_limits([model or {'id':mid}],{mid:detail}).get(mid)
                     self.write_limits(db,{mid:value})
                     if value is not None or mid not in self.limits:self.limits[mid]=value
+            # A lookup can finish after the picker closes and stops polling.
+            if saved.rowcount and self.stamp==stamp:
+                self.details[mid]=detail
         except (sqlite3.Error,ValueError,TypeError):
             pass
 

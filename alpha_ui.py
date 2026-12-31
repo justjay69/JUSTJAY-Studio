@@ -298,9 +298,13 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         if 'dreamina' in names:rows['dreamina']=o.dm_models
         rows[o.provider]=o.models
         return rows
+    failed_checks=set()
     def details():
         item=listing.currentItem()
-        check.setVisible(bool(item and item.model_key in missing_limits))
+        can_check=bool(item and item.model_key[0] in ('mart','kinovi') and
+                       has_key(item.model_key[0]) and hasattr(o,'fetch_duration_limit'))
+        check.setVisible(can_check)
+        check.setText('Recheck model inputs' if item and item.model_key not in missing_limits else 'Check model inputs')
         check.setEnabled(not pending and not requested and not any(getattr(v,"busy",False) for v in getattr(o,"catalogs",{}).values()))
         choose.setEnabled(bool(item))
         favorite_button.setVisible(bool(item))
@@ -320,6 +324,8 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         name.setText(str(m.get('display_name') or m['id'].split('/')[-1]).replace('-',' '))
         unit,extra=prices(o,p,m,rate)
         lines=[item.inputs,unit,*extra,m['id']]
+        if item.model_key in failed_checks:
+            lines.insert(0,'Lookup failed. Previous details kept. Try again.')
         if item.limit:lines.insert(1,f'Max duration · {item.limit} s')
         scroll.verticalScrollBar().setValue(0)
         visibility.setText('Unhide model' if m['id'] in hidden_models(o.cfg,p) else 'Hide model')
@@ -435,7 +441,10 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
         return result
     def start_limits(selected=False):
         if pending or requested:return
-        if selected and (not listing.currentItem() or listing.currentItem().model_key not in missing_limits):return
+        if selected:
+            item=listing.currentItem()
+            if not item:return
+            missing_limits[item.model_key]=item
         for code in refresh_scope():
             if hasattr(o,'stop_duration_scan'):o.stop_duration_scan(code)
             if code in getattr(o,'catalogs',{}):o.catalogs[code].remaining=0
@@ -458,10 +467,11 @@ def browse(o, vivix, model_type, rate, mode_of, audio_match):
                     if stamp!=store.stamp:
                         continue
                     store.details[key[1]]=detail
+                failed_checks.discard(key)
                 o.duration_limits[key]=value
             except Exception:
-                # A failed detail request is unknown, never a zero-second limit.
-                pass
+                # A failed recheck must leave the last confirmed settings intact.
+                failed_checks.add(key)
             item=missing_limits.pop(key,None)
             if item is not None:
                 p,m=item.data(0,Qt.UserRole)

@@ -463,7 +463,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.27 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.28 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
@@ -926,6 +926,9 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             detail=API(key).call('GET','/v1/models/'+quote(mid,safe='/'))
         else:
             detail=Kinovi(key).connect().call('get_model_params',modelId=mid)
+        schema=detail.get('parameters' if provider=='mart' else 'jsonSchema')
+        if not isinstance(schema,dict) or not isinstance(schema.get('properties'),dict) or not schema['properties']:
+            raise ValueError('Model settings unavailable. Keeping previous details.')
         value=max_duration(provider,model,detail)
         if store is None:return value
         store.save_detail(mid,detail,stamp,model)
@@ -1228,7 +1231,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_scans[code]=stop
         def begin():
             if stop.is_set() or stamp!=store.stamp:return
-            rows=[m for m in store.rows if model_type(m)=='Video' and m['id'] not in store.limits]
+            rows=[m for m in store.rows if model_type(m)=='Video' and m['id'] not in store.limits and not store.details.get(m['id'])]
             if not rows:return
             store.remaining=len(rows)
             def scan():
@@ -1240,7 +1243,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                         if stop.is_set():break
                         mid=row['id']
                         try:
-                            if mid in store.limits:continue
+                            if mid in store.limits or store.details.get(mid):continue
                             if client is None:client=API(key) if code=='mart' else Kinovi(key).connect()
                             detail=(client.call('GET','/v1/models/'+quote(mid,safe='/')) if code=='mart'
                                     else client.call('get_model_params',modelId=mid))
@@ -1308,7 +1311,6 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
             if not rows:return
             if full:
                 store.limits.update(store.read_limits(rows,{}))
-                store.details.clear()
                 self.clear_limits(code)
             store.rows,store.stamp=rows,stamp
             setattr(self,code+'_models',rows)
