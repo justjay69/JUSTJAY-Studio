@@ -1,8 +1,12 @@
 # JUSTJAY Studio
 
-**v0.10.26 Alpha · AI Creative Workspace for Windows**
+**v0.10.27 Alpha · AI Creative Workspace for Windows**
 
 JUSTJAY Studio is a standalone Python desktop application for creating AI-generated media with your own provider accounts. One workspace for model selection, prompts, references, generation, playback and asset management. No local GPU, database or ComfyUI required.
+
+## Automatic color matching in v0.10.27
+
+When two detailed frames match closely after a small brightness or color adjustment, Studio checks for a Seamless join using the corrected frames. Look for “Color matched” under Suggested in Take Manager. The correction affects the entire incoming scene in preview and export. Original files stay unchanged. To recheck a saved join, select the incoming scene, open Review join and click Seamless. Clear Match color to keep an intentional lighting change. Preview the transition before choosing Accept join.
 
 ## Visual matching in v0.10.26
 
@@ -345,7 +349,7 @@ Stopping local polling does not cancel a remote task. If a submission fails with
 - [Quick start (PDF)](DOCS/Quick-Start.pdf)
 - [Version history](CHANGELOG.md)
 
-Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.26 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
+Open **Studio → User guide** in Studio or run `Open-User-Guide.bat` for the offline illustrated HTML guide. The v0.10.27 guide includes 43 screenshots covering all four providers, Cameos, Story Studio, Take Manager, trimming, upscaling, Studio Comet and job recovery. Screenshots show offline examples. Confirm live settings and charges in your account.
 
 ## Development and Alpha status
 

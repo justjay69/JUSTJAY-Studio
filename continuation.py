@@ -403,14 +403,50 @@ def continuation_join(first,second,threshold=96.5,strategy='Auto'):
         return PICTURE_FADE
     return edit
 
-def analyze(x,y):
+def analysis_frames(clip):
+    """Match displayed pixels without changing the originals used by render."""
+    from dataclasses import replace
+    if not any(clip.color):return clip
+    return replace(clip,frames=[corrected(f,clip.color) for f in clip.frames])
+
+def suggest_join(first,second,threshold=96.5,strategy='Auto',*,auto_color=True,continuation=True):
+    """Return the edit and incoming RGB adjustment together."""
+    from dataclasses import replace
+    search=continuation_join if continuation else match
+    left=analysis_frames(first)
+    if auto_color and strategy in ('Auto','Nearby','Shared frame'):
+        x,y=left.frames[-1],second.frames[0]
+        shift=match_color(x,y)
+        # Only compensate a substantial global shift. Test fine detail too,
+        # so recropped shots and changed poses cannot pass on brightness alone.
+        if max(map(abs,shift))>=3:
+            trial=corrected(y,shift)
+            error,local=_distance(x,trial)
+            if error<=3 and local<=12 and error<=.6*_distance(x,y)[0]:
+                aligned=analysis_frames(replace(second,color=shift))
+                if _shared(left,aligned,threshold):
+                    edit=search(left,aligned,threshold,strategy)
+                    if mode(edit)=='Seamless':
+                        # The RGB filter round trip typically loses one level
+                        # on darkening. Verify the compensated offset still fits.
+                        output=shift
+                        if max(shift)<0 and not any(first.color):
+                            adjusted=tuple(v+1 for v in shift)
+                            avg,peak=_distance(x,corrected(y,adjusted))
+                            if avg<=3 and peak<=12:output=adjusted
+                        return edit,output
+    return search(left,analysis_frames(second),threshold,strategy),second.color
+
+def analyze(x,y,previous=(0,0,0)):
     if os.path.samefile(x,y):raise ValueError('Choose two different videos.')
     a,b=inspect(x,True),inspect(y,False)
     if abs((a.size[0]*b.size[1])/(a.size[1]*b.size[0])-1)>.02:
         raise ValueError('Choose two videos with matching aspect ratios.')
-    return a,b,continuation_join(a,b)
+    a.color=checked_color(previous)
+    edit,b.color=suggest_join(a,b)
+    return a,b,edit
 
-def sequence(paths, cuts=None):
+def sequence(paths, cuts=None, colors=None):
     clips=[]
     edits=[]
     for i,path in enumerate(paths):
@@ -422,8 +458,11 @@ def sequence(paths, cuts=None):
                 raise ValueError('Use clips with the same aspect ratio.')
             if cut is None:
                 tail=inspect(paths[i-1],True)
-                cut=match(tail,clip)
+                tail.color=clips[-1].color
+                cut,clip.color=suggest_join(tail,clip,continuation=False)
                 if cut[0]+overlap(cut)+(edits[-1][1]+overlap(edits[-1]) if edits else 0)>=tail.count:cut=(0,0)
+            elif colors and key in colors:
+                clip.color=checked_color(colors[key])
             if any(cut[:2]):clip.check_audio=audio_risk(cut,quiet_limits(clips[-1],clip))
             edits.append(tuple(cut))
         clip.frames=[clip.frames[min(8,len(clip.frames)-1)]]
@@ -566,6 +605,7 @@ class Take:
     motion: float
     light: float
     check_audio: bool = False
+    color: tuple = (0,0,0)
 
     def current(self):
         try:return self.signatures == (stamp(self.source),stamp(self.path))
@@ -576,8 +616,9 @@ class Take:
         quality=.7*self.similarity+.2*self.motion+.1*self.light
         return (mode(self.edit)=='Seamless',quality-loss(self.edit)/FPS,-loss(self.edit))
 
-def check_take(source,path):
-    a,b,edit=analyze(source,path)
+def check_take(source,path,previous=(0,0,0)):
+    a,b,edit=analyze(source,path,previous)
+    a,b=analysis_frames(a),analysis_frames(b)
     # Compare aligned frames just before the cut, or the two edges for a fade.
     i=len(a.frames)-1-edit[0]
     j=max(0,edit[1]-1)
@@ -597,7 +638,7 @@ def check_take(source,path):
     light=pct([abs(mean(x)-mean(y)) for x,y in appearance])
     motion=motion_score(pairs)
     return Take(a.path,b.path,(a.stamp,b.stamp),edit,similarity,motion,light,
-                bool(any(edit[:2]) and audio_risk(edit,quiet_limits(a,b))))
+                bool(any(edit[:2]) and audio_risk(edit,quiet_limits(a,b))),b.color)
 
 def motion_score(pairs):
     def mean(img):return ImageStat.Stat(img).mean[0]

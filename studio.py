@@ -463,7 +463,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         self.duration_limits={}
         for code in ('mart','kinovi'):
             self.reset_catalog(code)
-        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.26 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
+        self.setCursor(Qt.ArrowCursor); self.setWindowTitle('JUSTJAY STUDIO v0.10.27 Alpha'); self.resize(1450,900); self.setAcceptDrops(True)
         main=QWidget(); self.setCentralWidget(main); outer=QVBoxLayout(main)
         top=QHBoxLayout(); outer.addLayout(top); brand=QLabel('JUSTJAY STUDIO'); brand.setStyleSheet('font-size:22px;font-weight:800;color:#e6dcff'); top.addWidget(brand); self.provider_select=QComboBox();self.provider_select.addItem("MartLLM","mart");self.provider_select.addItem("Vivix AI","vivix");self.provider_select.addItem("Kinovi AI","kinovi");self.provider_select.addItem("Dreamina Direct","dreamina");top.addWidget(self.provider_select)
         self.provider_names={self.provider_select.itemData(i):self.provider_select.itemText(i) for i in range(self.provider_select.count())}
@@ -3090,6 +3090,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
         if not anchor or anchor not in self.refs:return self.finished
         if not self.story_ready():return self.finished
         source=self.take_clip.path
+        previous_color=getattr(self.take_clip,"color",(0,0,0))
         group=self.take_list
         def complete(result):
             self.finished(result)
@@ -3099,7 +3100,7 @@ class Window(QMainWindow, KinoviUI, DreaminaUI):
                 status('Checking continuation against '+source.name)
                 items=[]
                 for path in paths:
-                    try:items.append((workbench.st.check_take(source,path),project))
+                    try:items.append((workbench.st.check_take(source,path,previous_color),project))
                     except Exception as e:status('Could not check '+path.name+' — '+str(e))
                 return items
             def ready(items):

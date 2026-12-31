@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp:
     w.player=Mock()
     w.take_clip=clip
     take=wb.st.Take(path,path,(clip.stamp,clip.stamp),wb.st.PICTURE_FADE,85,16,98)
-    risky=wb.st.Take(path,path,(clip.stamp,clip.stamp),(7,1),96,18,96,True)
+    risky=wb.st.Take(path,path,(clip.stamp,clip.stamp),(7,1),96,18,96,True,(-7,-8,-9))
     w.take_list=[(take,{}),(risky,{})]
     def run(d):
         if d is page:return 0
@@ -35,6 +35,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert table.item(0,5).text()=='Seamless'
         def warning():return any('may cut dialogue' in l.text() for l in d.findChildren(wb.QLabel))
         assert warning()
+        assert any('Color matched' in l.text() for l in d.findChildren(wb.QLabel))
+        buttons['Preview join'].click()
+        assert render.call_args.args[0][-1].color==risky.color and not page.edits
         select.setCurrentText('Soft Fade')
         assert not warning() and table.item(0,4).text()=='0.17 s'
         table.selectRow(1)
@@ -46,11 +49,13 @@ with tempfile.TemporaryDirectory() as tmp:
         select.setCurrentText('Picture Fade')
         buttons['Preview join'].click()
         assert not page.edits and render.call_args.args[1]==[wb.st.PICTURE_FADE]
+        assert render.call_args.args[0][-1].color==(0,0,0)
+        select.setCurrentText('Suggested')
         buttons['Add to Story'].click()
         return d.result()
     with patch.object(QDialog,'exec',run),patch.object(wb.st,'inspect',return_value=clip), \
          patch.object(wb.st,'render',return_value=path) as render,patch.object(wb,'play_join'), \
          patch.object(wb,'run_media_task',side_effect=lambda parent,title,fn:fn()):
         wb.review_takes(w)
-    assert page.edits==[wb.st.PICTURE_FADE]
+    assert page.edits==[risky.edit] and page.clips[-1].color==risky.color
     print('Take selection, preview and add passed')

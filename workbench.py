@@ -175,7 +175,7 @@ def dropdown_theme(app):
     """ % path
 
 def arrange(o,outer,top,tools,split,left,right,l,r,prompt_header,toggle):
-    o.setWindowTitle('JUSTJAY Studio   /   0.10.26 Alpha')
+    o.setWindowTitle('JUSTJAY Studio   /   0.10.27 Alpha')
     o.centralWidget().setObjectName('desk')
     outer.setContentsMargins(14,10,14,8)
     outer.setSpacing(10)
@@ -706,11 +706,10 @@ class Story(QDialog):
     def replace(self,paths,index,lookup=None):
         if lookup is None:
             lookup={(str(a.path),str(b.path)):edit for a,b,edit in zip(self.clips,self.clips[1:],self.edits)}
-        data=self.run('Finding matching frames between scenes…',lambda:st.sequence(paths,lookup))
+        colors={(str(a.path),str(b.path)):b.color for a,b in zip(self.clips,self.clips[1:])}
+        data=self.run('Finding matching frames between scenes…',lambda:st.sequence(paths,lookup,colors))
         if data is None:return
-        colors={(a.path,b.path):b.color for a,b in zip(self.clips,self.clips[1:])}
         self.clips,self.edits=data
-        for a,b in zip(self.clips,self.clips[1:]):b.color=colors.get((a.path,b.path),(0,0,0))
         self.draw(index)
         return True
     def add(self,paths):
@@ -823,6 +822,9 @@ class Story(QDialog):
         button(actions,'Cancel',dialog.reject)
         ok=button(actions,'Accept join',dialog.accept,True)
         edits=list(self.edits)
+        # Preserve the accepted correction when reopening a saved join.
+        fixed_color=b.color
+        auto_color=True
         def update():
             mode=group.checkedButton().text()
             settings.setCurrentIndex(list(choices).index(mode))
@@ -833,7 +835,7 @@ class Story(QDialog):
             if mode=='Cinematic Cut':cut+=(0,)+tuple(n.value() for n in zooms)
             edits[i-1]=cut
             if color.isChecked():
-                b.color=st.match_color(a.frames[-1-cut[0]],b.frames[cut[1]],a.color)
+                b.color=fixed_color if any(fixed_color) else st.match_color(a.frames[-1-cut[0]],b.frames[cut[1]],a.color)
                 color_info.setText('RGB  '+'  '.join(f'{v:+d}' for v in b.color) if any(b.color) else 'No reliable shift detected')
             else:
                 b.color=(0,0,0)
@@ -863,6 +865,7 @@ class Story(QDialog):
             except ValueError as exc:valid=False;summary.setText(str(exc))
             ok.setEnabled(valid);preview.setEnabled(valid)
         def choose(mode):
+            nonlocal fixed_color
             choices[mode].setChecked(True)
             cut=(0,0)
             message={'Soft Fade':'Blend picture and sound. Four frames is about 0.17 seconds.',
@@ -871,11 +874,15 @@ class Story(QDialog):
                      'Cinematic Cut':'Open on a detail, then return wide. Position runs from left to right and top to bottom.'}
             if mode=='Seamless':
                 limit,method=threshold.value(),strategy.currentText()
-                cut=self.run('Checking picture and sound…',lambda:st.continuation_join(a,b,limit,method))
-                if cut is None:
+                result=self.run('Checking color, motion and sound…',lambda:st.suggest_join(a,b,limit,method,auto_color=auto_color))
+                if result is None:
                     choices[st.mode(edits[i-1])].setChecked(True)
                     update()
                     return
+                cut,fixed_color=result
+                color.blockSignals(True)
+                color.setChecked(any(fixed_color))
+                color.blockSignals(False)
                 if st.picture_pad(cut):
                     choices['Picture Fade'].setChecked(True)
                     note.setText('No visual trim found. Picture Fade keeps both clips at full length.')
@@ -899,7 +906,12 @@ class Story(QDialog):
             path=self.run('Rendering the transition…',lambda:st.render(clips,edits,self.root/'Previews',True,i-1))
             if not path:return
             play_join(dialog,path,st.mode(edits[i-1]))
-        color.toggled.connect(update)
+        def toggle_color(enabled):
+            nonlocal auto_color,fixed_color
+            auto_color=enabled
+            fixed_color=(0,0,0)
+            update()
+        color.toggled.connect(toggle_color)
         original_frames.toggled.connect(update)
         for name,item in choices.items():item.clicked.connect(lambda checked=False,title=name:choose(title))
         for n in zooms+[fade]+[entry[-1] for entry in controls]:n.valueChanged.connect(update)
@@ -1269,6 +1281,8 @@ def review_takes(w):
         if choice==0 and st.picture_pad(edit):hint='No visual trim found. '+hint
         if choice==0 and getattr(ranked[index][1][0],'check_audio',False):
             hint='This trim may cut dialogue. Preview it or choose Picture Fade to keep full audio.'
+        if choice==0 and any(getattr(ranked[index][1][0],'color',())):
+            hint='Color matched. '+hint
         reason.setText(hint)
     selector.currentIndexChanged.connect(change_join)
     bar=row(col)
@@ -1279,12 +1293,14 @@ def review_takes(w):
         if table.currentRow()<0:return
         take=ranked[table.currentRow()][1][0]
         edit=chosen(table.currentRow())
+        adjustment=take.color if selector.currentIndex()==0 else (0,0,0)
         if group is not w.take_list or not w.story_ready() or not take.current():
             return QMessageBox.warning(box,'Story Studio','The source or take changed. Prepare the scene again.')
         def prepare():
             clip=st.inspect(take.path,False,window=1)
             if clip.stamp!=take.signatures[1]:raise ValueError('Take changed. Check the file again.')
             clip.frames=[clip.frames[min(8,len(clip.frames)-1)]]
+            clip.color=adjustment
             clip.check_audio=bool(any(edit[:2]) and take.check_audio)
             clips=page.clips+[clip]
             edits=page.edits+[edit]
